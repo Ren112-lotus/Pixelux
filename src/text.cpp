@@ -1,4 +1,4 @@
-#include <pixelux/ui.hpp>
+#include "ui_internal.hpp"
 #include <stb_truetype.h>
 #include <cstdlib>
 #include <fstream>
@@ -38,7 +38,14 @@ struct Glyph {
     int x=0,y=0,w=0,h=0;
     std::vector<unsigned char> alpha;
 };
-struct Letter {char32_t ch; int x,y;};
+struct Letter {
+    char32_t ch;
+    int x,y;
+    const RichText::Span* run=nullptr;
+    const Sprite* icon=nullptr;
+    Size size{};
+    Color color=0;
+};
 struct Typeset {
     TextMetrics metrics;
     std::vector<Letter> letters;
@@ -71,49 +78,73 @@ struct Font::Impl {
         }
         return g;
     }
-    Typeset layout(std::string_view text,TextStyle style) const {
+    Typeset layout(std::string_view text,TextStyle style,const RichText* rich=nullptr) const {
         validate(style);
-        auto code=decodeUtf8(text);
-        if(code.size()>100000) throw std::length_error("Text exceeds layout limit");
         Typeset result;
         auto& letters=result.letters;
         auto& metrics=result.metrics;
         float scale=stbtt_ScaleForPixelHeight(&info,float(style.size));
         float pen=0;
-        int y=0;
+        int y=0,lineHeight=style.size;
         char32_t prev=0;
-        size_t first=0;
+        size_t first=0,units=0;
         auto finish=[&] {
             int width=int(std::round(pen));
             int space=std::max(0,style.wrap-width);
             int shift=style.align==Align::Center?space/2:style.align==Align::End?space:0;
-            for(size_t j=first;j<letters.size();++j) letters[j].x+=shift;
+            for(size_t j=first;j<letters.size();++j) {
+                auto& l=letters[j];
+                l.x+=shift;
+                l.y+=y+(lineHeight-(l.icon?l.size.h:style.size))/2;
+            }
             metrics.width=std::max(metrics.width,width);
-            metrics.height=y+style.size;
-            y+=style.size+style.leading;
-            pen=0; first=letters.size(); prev=0;
+            metrics.height=y+lineHeight;
+            y+=lineHeight+style.leading;
+            pen=0;first=letters.size();prev=0;lineHeight=style.size;
         };
-        for(auto ch:code) {
-            if(ch=='\r') continue;
-            if(ch=='\n') {finish();continue;}
+        auto append=[&](char32_t ch,const RichText::Span* run) {
+            if(++units>100000) throw std::length_error("Text exceeds layout limit");
+            if(ch=='\r') return;
+            if(ch=='\n') {finish();return;}
             if(ch=='\t') ch=' ';
-            int advance;
-            stbtt_GetCodepointHMetrics(&info,int(ch),&advance,nullptr);
-            float width=scale*advance;
-            float kern=prev?style.spacing+scale*stbtt_GetCodepointKernAdvance(&info,int(prev),int(ch)):0.f;
+            auto icon=run?run->icon.get():nullptr;
+            Size size{};
+            float width=0;
+            if(icon) {
+                size=run->size;
+                if(!size.h) size.h=style.size;
+                if(!size.w) size.w=std::max(1,int(std::round(float(icon->w)*size.h/icon->h)));
+                if(size.w>4096 || size.h>4096) throw std::invalid_argument("Inline icon too large");
+                width=float(size.w);
+            } else {
+                int advance;
+                stbtt_GetCodepointHMetrics(&info,int(ch),&advance,nullptr);
+                width=scale*advance;
+            }
+            float kern=letters.size()>first?float(style.spacing):0.f;
+            if(prev && !icon) kern+=scale*stbtt_GetCodepointKernAdvance(&info,int(prev),int(ch));
             if(style.wrap && pen>0 && pen+kern+width>style.wrap+.001f) {
-                finish();
-                kern=0;
+                finish();kern=0;
             }
             pen+=kern;
-            letters.push_back({ch,int(std::round(pen)),y+int(std::round(ascent*scale))});
+            lineHeight=std::max(lineHeight,size.h);
+            letters.push_back({ch,int(std::round(pen)),icon?0:int(std::round(ascent*scale)),run,icon,size});
             pen+=width;
-            prev=ch;
+            prev=icon?0:ch;
+        };
+        if(!rich) {
+            for(auto ch:decodeUtf8(text)) append(ch,nullptr);
+        } else for(auto& run:rich->spans()) {
+            if(run.icon) {
+                ui_detail::validateSprite(*run.icon);
+                append(0,&run);
+            } else for(auto ch:decodeUtf8(run.text)) append(ch,&run);
         }
         finish();
         metrics.characters=letters.size();
         return result;
     }
+    TextMetrics render(Canvas&,Point,Typeset,TextStyle,Rect,const RichText*,float);
 };
 Font::Font(const std::filesystem::path& file,int face):p_(std::make_shared<Impl>()) {
     std::ifstream in(file,std::ios::binary|std::ios::ate);
@@ -145,11 +176,29 @@ Font Font::system() {
 bool Font::supports(char32_t code) const {return stbtt_FindGlyphIndex(&p_->info,int(code))!=0;}
 TextMetrics Font::measure(std::string_view text,TextStyle style) const {return p_->layout(text,style).metrics;}
 void Font::clearCache() {p_->cache.clear();p_->bitmapBytes=0;}
-TextMetrics Font::draw(Canvas& target,Point at,std::string_view text,TextStyle style,Rect clip) const {
-    auto layout=p_->layout(text,style);
-    if(clip.w==0 && clip.h==0) clip={0,0,target.width(),target.height()};
+TextMetrics Font::draw(Canvas& c,Point p,std::string_view text,TextStyle style,Rect clip) const {
+    return p_->render(c,p,p_->layout(text,style),style,clip,nullptr,0);
+}
+TextMetrics Font::measureRich(const RichText& text,TextStyle style) const {
+    return p_->layout({},style,&text).metrics;
+}
+TextMetrics Font::drawRich(Canvas& c,Point p,const RichText& text,TextStyle style,float seconds,Rect clip) const {
+    if(!std::isfinite(seconds)) throw std::invalid_argument("Invalid rich text time");
+    return p_->render(c,p,p_->layout({},style,&text),style,clip,&text,seconds);
+}
+std::vector<int> Font::carets(std::string_view text,int size) const {
+    auto line=p_->layout(text,{.size=size});
+    std::vector<int> result;
+    result.reserve(line.letters.size()+1);
+    for(auto& l:line.letters) result.push_back(l.x);
+    result.push_back(line.metrics.width);
+    return result;
+}
+TextMetrics Font::Impl::render(Canvas& target,Point at,Typeset typeset,TextStyle style,Rect clip,
+                               const RichText* rich,float seconds) {
+    clip=ui_detail::canvasClip(target,clip);
     auto paint=[&](const Letter& l,int dx,int dy,Color color) {
-        auto& g=p_->glyph(style.size,l.ch);
+        auto& g=glyph(style.size,l.ch);
         int x=at.x+l.x+g.x+dx,y=at.y+l.y+g.y+dy;
         int beginX=std::max(0,clip.x-x),endX=std::min(g.w,clip.x+clip.w-x);
         int beginY=std::max(0,clip.y-y),endY=std::min(g.h,clip.y+clip.h-y);
@@ -159,12 +208,41 @@ TextMetrics Font::draw(Canvas& target,Point at,std::string_view text,TextStyle s
             if(coverage) target.pixel(x+col,y+row,alpha(color,(coverage*(color>>24)+127)/255));
         }
     };
-    size_t n=std::min(layout.letters.size(),style.reveal);
+    size_t n=std::min(typeset.letters.size(),style.reveal);
+    for(size_t i=0;i<n;++i) {
+        auto& l=typeset.letters[i];
+        l.color=style.color;
+        if(!l.run) continue;
+        const Ink& ink=l.run->ink;
+        GlyphPose pose{{},ink.color.value_or(l.icon?rgb(0xffffff):style.color)};
+        float t=float(std::fmod(double(seconds)*ink.speed,6.283185307179586))-.68f*float(i);
+        switch(ink.effect) {
+        case TextEffect::Wave: pose.offset.y=int(std::round(std::sin(t)*ink.amplitude)); break;
+        case TextEffect::Shake:
+            pose.offset=snap(Vec2{std::cos(11*t),std::sin(17*t)}*ink.amplitude);break;
+        case TextEffect::Pulse: pose.color=ui_detail::fade(pose.color,.65f+.35f*std::sin(t));break;
+        case TextEffect::None: break;
+        }
+        if(rich->animate) rich->animate(i,seconds,pose);
+        l.x+=std::clamp(pose.offset.x,-1000000,1000000);
+        l.y+=std::clamp(pose.offset.y,-1000000,1000000);
+        l.color=ui_detail::fade(pose.color,float(style.color>>24)/255.f);
+        if(!ink.color && !l.icon) l.color=pose.color;
+    }
     int r=style.outline;
-    if(r) for(size_t i=0;i<n;++i) for(int y=-r;y<=r;++y) for(int x=-r;x<=r;++x)
-        if((x || y) && x*x+y*y<=r*r+r) paint(layout.letters[i],x,y,style.edge);
-    for(size_t i=0;i<n;++i) paint(layout.letters[i],0,0,style.color);
-    return layout.metrics;
+    if(r) for(size_t i=0;i<n;++i) {
+        auto& l=typeset.letters[i];
+        if(l.icon) continue;
+        for(int y=-r;y<=r;++y) for(int x=-r;x<=r;++x)
+            if((x || y) && x*x+y*y<=r*r+r) paint(l,x,y,style.edge);
+    }
+    for(size_t i=0;i<n;++i) {
+        auto& l=typeset.letters[i];
+        if(l.icon) ui_detail::blit(target,*l.icon,{0,0,l.icon->w,l.icon->h},
+                                  {at.x+l.x,at.y+l.y,l.size.w,l.size.h},clip,l.color);
+        else paint(l,0,0,l.color);
+    }
+    return typeset.metrics;
 }
 TextMetrics Font::ruby(Canvas& target,Point at,std::string_view base,std::string_view reading,
                        TextStyle style,Rect clip) const {

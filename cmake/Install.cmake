@@ -28,6 +28,7 @@ install(DIRECTORY tests DESTINATION "${sharedir}" FILES_MATCHING PATTERN "*.cpp"
 install(FILES src/canvas.cpp src/composite.cpp src/gpu_settings.cpp src/graph.cpp DESTINATION "${sharedir}/src")
 install(FILES tools/benchmark.cpp tools/catalogue.ps1 DESTINATION "${sharedir}/tools")
 install(FILES docs/Runtime.md docs/Rendering.md docs/GPU.md docs/Performance.md docs/Modules.md
+              docs/UI.md docs/UI.png docs/UI-settings.png docs/UI-modal.png
               docs/BlueNoise.png docs/DualResolution.png docs/Shadow.png
               docs/performance-480.csv docs/performance-960.csv docs/comparison.csv DESTINATION "${sharedir}/docs")
 # Keep the SDK reference self-contained without embedding the large gallery or videos.
@@ -37,10 +38,10 @@ if(section GREATER_EQUAL 0)
   string(SUBSTRING "${reference}" ${section} -1 reference)
 endif()
 string(REGEX REPLACE "\\[([^]]+)\\]\\(../dist/Pixelux-Effects.html#[0-9]+\\)" "\\1" reference "${reference}")
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Effects.md" CONTENT "# Pixelux 6.0\n\n@reference@" @ONLY)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Effects.md" CONTENT "# Pixelux @PROJECT_VERSION@\n\n@reference@" @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/Effects.md" DESTINATION "${sharedir}/docs")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/SDK-index.md" CONTENT
-  "# Pixelux 6.0\n\n[SDK](../../README.md) ・ [開発ガイド](docs/Runtime.md) ・ [描画](docs/GPU.md) ・ [154項目](docs/Effects.md)\n" @ONLY)
+  "# Pixelux @PROJECT_VERSION@\n\n[SDK](../../README.md) ・ [開発ガイド](docs/Runtime.md) ・ [UI](docs/UI.md) ・ [描画](docs/GPU.md) ・ [154項目](docs/Effects.md)\n" @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/SDK-index.md" DESTINATION "${sharedir}" RENAME README.md)
 
 configure_package_config_file(cmake/PixeluxConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/PixeluxConfig.cmake"

@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "ui_host.hpp"
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <chrono>
@@ -24,6 +25,7 @@ void bindInput(GLFWwindow* window, Input& state) {
         auto& in=input(w);
         if (unsigned(key)>=in.held.size()) return;
         if (action==GLFW_PRESS) in.edge[key]=true;
+        if (action==GLFW_REPEAT) in.repeat[key]=true;
         in.held[key]=action!=GLFW_RELEASE;
     });
     glfwSetMouseButtonCallback(window,[](GLFWwindow* w,int button,int action,int){
@@ -42,7 +44,12 @@ void bindInput(GLFWwindow* window, Input& state) {
         input(w).scroll+=float(dy);
     });
     glfwSetWindowFocusCallback(window,[](GLFWwindow* w,int focused){
-        if (!focused) input(w)={};
+        if (!focused) {
+            auto services=input(w).textServices;
+            input(w)={};
+            input(w).textServices=std::move(services);
+            input(w).cancelled=true;
+        }
     });
 }
 void gamepads(Input& input,bool active) {
@@ -112,6 +119,7 @@ int run(Game& game,const Config& config) {
     if (!w) throw std::runtime_error("Cannot create a GLFW window");
     glfwSetWindowPos(w,left+(width-size.w)/2,top+(height-size.h)/2);
     bindInput(w,context.input);
+    auto uiHost=connectUI(w,context);
     Renderer renderer(w);
     std::cout<<"Pixelux / Vulkan / "<<renderer.gpu()<<std::endl;
     Frame frame;
@@ -126,6 +134,7 @@ int run(Game& game,const Config& config) {
         glfwPollEvents();
         int fw,fh;
         glfwGetFramebufferSize(w,&fw,&fh);
+        context.framebuffer={fw,fh};
         if (!fw || !fh || glfwGetWindowAttrib(w,GLFW_ICONIFIED)) {
             glfwWaitEventsTimeout(.1);
             last=glfwGetTime();
@@ -142,6 +151,8 @@ int run(Game& game,const Config& config) {
             // Input remains queued for the next simulation tick.
             auto& snapshot=context.frameInput;
             snapshot.edge.fill(false);
+            snapshot.repeat.fill(false);
+            snapshot.cancelled=false;
             snapshot.clicked=false;
             snapshot.clicks.fill(false);
             snapshot.scroll=0;
@@ -152,9 +163,11 @@ int run(Game& game,const Config& config) {
             auto& in=context.input;
             if (config.shortcuts && in.pressed(Key::F11)) context.fullscreen=!context.fullscreen;
             if (config.shortcuts && in.pressed(Key::F12)) context.capture=captureName();
-            if (config.shortcuts && in.pressed(Key::I)) context.integerScale=!context.integerScale;
+            if (config.shortcuts && !uiHost->editing && in.pressed(Key::I)) context.integerScale=!context.integerScale;
             game.update(context,float(step));
             in.edge.fill(false);
+            in.repeat.fill(false);
+            in.cancelled=false;
             in.clicked=false;
             in.typed.clear();
             in.clicks.fill(false);
@@ -177,6 +190,7 @@ int run(Game& game,const Config& config) {
         }
         double drawStart=glfwGetTime();
         frame.begin(context.resolution,float(context.time));
+        uiHost->editing=false;
         game.draw(frame,context);
         frame.flushLayers();
         stats.drawMs=(glfwGetTime()-drawStart)*1000;

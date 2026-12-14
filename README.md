@@ -1,4 +1,4 @@
-# Pixelux 6.0
+# Pixelux 7.0
 
 C++20 と Vulkan で作る、ドット絵向けの 2D ゲームエンジンです。ドットの密度をプレイ中に変更でき、低解像度の世界に高解像度の UI を重ねられます。ゲームは C++ から組み立て、必要に応じて Lua、物理、音声、自然環境のシミュレーションを組み合わせます。
 
@@ -7,6 +7,7 @@ C++20 と Vulkan で作る、ドット絵向けの 2D ゲームエンジンで�
 | 目的 | 入口 |
 |---|---|
 | Astra で使える機能を探す | [Astra 向け機能ガイド](docs/Astra.md) ・ 場面別の組み合わせ、対応 API、ゲーム側で決めること |
+| ゲームの UI を組み立てる | [UI ガイド](docs/UI.md) ・ [旅のかばんの実装](examples/ui_sample.hpp) ・ [アイコンと装飾枠](examples/ui_art.hpp) |
 | 新しいゲームを作る | [開発ガイド](docs/Runtime.md) ・ [インストール用の CMake サンプル](cmake/sample/CMakeLists.txt) ・ [新しい API の使用例](examples/runtime.cpp) |
 | 地形を削る、水や風を動かす、群れを作る | [独立した5つの環境モジュール](docs/Modules.md) |
 | 光や材質を調整する | [描画の流れ](docs/Rendering.md) ・ [スプライト、距離場、間接光、独自シェーダー](docs/GPU.md) |
@@ -16,10 +17,19 @@ C++20 と Vulkan で作る、ドット絵向けの 2D ゲームエンジンで�
 ### 配布物
 
 - [完全版](dist/Pixelux-Complete.zip) にはソース、依存ライブラリ9件の原本、コンパイル済み SPIR-V、実行ファイル、開発用 SDK と検証用データが入っています。C++20 コンパイラと CMake があればオフラインでもビルドできます。
-- [Windows x64 実行版](dist/Pixelux-Windows-x64.zip) には比較用ギャラリー、湖のゲーム、2つの小さな使用例、計測用コマンドが入っています。
+- [Windows x64 実行版](dist/Pixelux-Windows-x64.zip) には比較用ギャラリー、湖のゲーム、UI サンプル、2つの小さな使用例、計測用コマンドが入っています。
 - [MinGW x64 開発用 SDK](dist/Pixelux-SDK-MinGW-x64.zip) は GCC 15.2 の w64devkit でビルドした静的ライブラリです。完全版の `dist` にも同じ ZIP を収録しています。別のコンパイラを使う場合は完全版から `cmake --install` で生成してください。
 
-### 6.0 の動作例
+### 7.0 の UI を試す
+
+![月明かりの湖に重ねた旅のかばん。左にアイテム一覧、右に結晶の説明と登録ボタン](docs/UI.png)
+
+[PixeluxUI](examples/ui.cpp) で、アイテムを別のマスへドラッグできます。キーボードやゲームパッドでは、矢印・十字キーで選び、X で持ち上げ、Enter・A で置きます。F2 または歯車で設定を開き、名前の編集や画面遷移を試せます。M でかばんを閉じ、Esc で終了します。
+
+- 配布版では `PixeluxUI.exe`、ソースからは `./tools/build.ps1 -UI` で起動できます。
+- [UI ガイド](docs/UI.md) に配置、スキン、文字、入力の遮断、6.0 からの移行方法をまとめています。
+
+### ランタンの動作例
 
 [PixeluxRuntime.exe](dist/Pixelux/PixeluxRuntime.exe) は、[ひとつのシーン](examples/runtime.cpp) でスプライトの発光と影を確認できる小さな例です。WASD またはゲームパッドの左スティックでランタンを動かしてください。壁を挟んで光がどう変わるかを確認できます。
 
@@ -202,6 +212,7 @@ int main() {
 
 | ファイル | 役割 |
 |---|---|
+| [ui.hpp](include/pixelux/ui.hpp) ・ [ui_design.hpp](include/pixelux/ui_design.hpp) ・ [ui_text.hpp](include/pixelux/ui_text.hpp) | UI 部品と入力、レイアウトと演出、フォントとリッチテキスト |
 | [runtime.hpp](include/pixelux/runtime.hpp) | ゲーム制作で使う主要な API の一括読み込み |
 | [modules.hpp](include/pixelux/modules.hpp) | 破壊可能地形、流体、物質、自然環境、手続き生成 |
 | [scene.hpp](include/pixelux/scene.hpp) ・ [ecs.hpp](include/pixelux/ecs.hpp) | シーン、更新順序、コンポーネント、イベント |

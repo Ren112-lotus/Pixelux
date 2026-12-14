@@ -1,4 +1,4 @@
-# Pixelux 6.0 開発ガイド
+# Pixelux 7.0 開発ガイド
 
 [目次](../README.md) ・ [GPU 描画](GPU.md) ・ [環境モジュール](Modules.md) ・ [性能計測](Performance.md)
 
@@ -22,7 +22,7 @@ cmake --build game --parallel 4
 ```cmake
 cmake_minimum_required(VERSION 3.24)
 project(MyGame LANGUAGES CXX)
-find_package(Pixelux 6 CONFIG REQUIRED)
+find_package(Pixelux 7 CONFIG REQUIRED)
 add_executable(MyGame main.cpp)
 target_link_libraries(MyGame PRIVATE Pixelux::Pixelux)
 ```
@@ -51,7 +51,7 @@ cmake --install build/game --prefix ./out/PixeluxSDK
 | `BUILD_TESTING` | 単体ビルド時 ON | CTest のユニットテスト |
 | `PIXELUX_TEST_VULKAN` | OFF | GPU の実画素検査と描画例の再生検査 |
 
-`#include <pixelux/runtime.hpp>` でゲーム側の主な API をまとめて使えます。環境モジュールの一括ヘッダーは `<pixelux/modules.hpp>` です。ビルド時間を短縮したければファイルごとに個別のヘッダーを選べます。SDK では必要な機能を `find_package(Pixelux 6 CONFIG REQUIRED COMPONENTS Audio Physics Lua Terrain)` のように指定することもできます。
+`#include <pixelux/runtime.hpp>` でゲーム側の主な API をまとめて使えます。環境モジュールの一括ヘッダーは `<pixelux/modules.hpp>` です。ビルド時間を短縮したければファイルごとに個別のヘッダーを選べます。SDK では必要な機能を `find_package(Pixelux 7 CONFIG REQUIRED COMPONENTS Audio Physics Lua Terrain)` のように指定することもできます。
 
 ## シーンと更新順
 
@@ -122,9 +122,11 @@ void install(px::Scene& room) {
 
 ## 入力、UI、文字
 
+[7.0 の UI ガイド](UI.md) ・ [旅のかばん](../examples/ui_sample.hpp) ・ [操作テスト](../tests/ui_controls.cpp)
+
 - `ActionMap` はキーボード、マウス、ホイール、最大4台のゲームパッドのボタン・軸を統合します。複数のバインドを加算して −1 ～ 1 に制限し、`pressed`、`released`、`down`、`value` を返します。`save` と `load` で割り当てを JSON に保存・復元します。
 - `Context::input` は固定更新、`Context::frameInput` は描画時の UI 用です。I、F11、F12 の組み込み操作は `Config::shortcuts=false` で無効になります。
-- `Font` は信頼できる TTF / OTF / TTC ファイルを読みます。`Font::system()` は日本語フォントを優先し、見つからない場合は他の候補を試します。`supports` で文字を確認してください。`TextStyle` の折り返し、縁取り、文字送り、`Font::ruby` に対応します。複雑な文字組みや IME 変換中の候補表示は範囲外です。
+- `Font` は信頼できる TTF / OTF / TTC ファイルを読みます。`Font::system()` は日本語フォントを優先し、見つからない場合は他の候補を試します。`supports` で文字を確認してください。`TextStyle` の折り返し、縁取り、文字送り、`Font::ruby` に対応します。Windows の変換候補一覧は OS が表示します。複雑な文字組みには対応しません。
 - `UI` は毎フレーム組み立てます。安定した重複しない非ゼロ ID を渡します。`button`、`slider`、`checkbox`、`field`、`scroll` を使えます。`scroll` の後は `popClip` が必要です。
 
 ```cpp

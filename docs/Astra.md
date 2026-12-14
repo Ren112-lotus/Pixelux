@@ -1,6 +1,6 @@
 # Astra 向け Pixelux 機能ガイド
 
-**Pixelux 6.0.0** は C++20 と Vulkan を使う 2D ゲームエンジンです。ドットの細かさを変えられる描画機能に加え、入力、アニメーション、物理、音声、セーブ、地形や天候のシミュレーションを備えています。Astra で作りたい場面から、使える機能とゲーム側で決めるルールを探せます。
+**Pixelux 7.0.0** は C++20 と Vulkan を使う 2D ゲームエンジンです。ドットの細かさを変えられる描画機能に加え、入力、アニメーション、物理、音声、セーブ、地形や天候のシミュレーションを備えています。Astra で作りたい場面から、使える機能とゲーム側で決めるルールを探せます。
 
 [場面から探す](#場面から探す) · [描画と演出](#描画と演出) · [ゲームの仕組み](#ゲームの仕組み) · [自然環境](#自然環境) · [実装例と確認方法](#実装例と確認方法)
 
@@ -22,6 +22,7 @@
 | 地面を掘ると通路が開く | [画素単位の地形編集](#地面を掘って通路を作る)、衝突形状の再構築、影の更新 | 掘れる素材、必要な道具、変更の保存方法 |
 | 鳥が群れて餌場へ向かう | [群れの移動](#群れと生態系を組み立てる)、近傍探索、行動ツリー、経路探索 | 餌場の選択、空腹、捕食、繁殖、個体数の変化 |
 | 遠くまで探索できる世界 | [手続き生成](Modules.md#シードから地形を作る)、周辺チャンクの読み込み、[編集済みタイルの保存](Runtime.md#マップと大きな世界) | 地形と生物の分布、離れた場所の時間経過、永続化する状態 |
+| かばんの中身を入れ替える | [伸縮グリッド、9スライス、ドラッグ、確認画面](UI.md)、方向キーでの移動 | 所持数、並べ替えの条件、ドロップ後の変更と保存 |
 | ドット絵に読みやすい会話を重ねる | [高解像度 UI](Runtime.md#入力ui文字)、ルビ、文字送り、選択ボタン | 台詞、分岐条件、既読管理、翻訳データ |
 
 ### 雨上がりの道を作る例
@@ -126,7 +127,9 @@ struct RainStreet {
 | 移動と衝突 | タイルと矩形の移動・接地判定。回転する剛体、円、凸多角形、センサー、接触イベント、関節、レイ判定には Box2D を使用 | [`moveAndSlide`](../include/pixelux/gameplay.hpp) ／ [`Physics2D`](../include/pixelux/physics.hpp) |
 | キャラクターとカメラ | Aseprite JSON のタグ・コマ時間・切り抜き、アニメーション遷移、ボーンとポーズ補間、カメラ追従・揺れ | [`SpriteSheet`、`Animator`、`Skeleton`、`CameraRig`](../include/pixelux/animation.hpp) |
 | 時間演出 | 遅延実行、イージング付きの補間、中断、C++20 のコルーチンによる待機 | [`Timeline`、`Routine`](../include/pixelux/timeline.hpp) |
-| UI と文字 | ボタン、選択、スライダー、文字欄、スクロール。TTF・OTF・TTC の文字、折り返し、縁取り、ルビ、文字送り | [`UI`、`Font`、`TextStyle`](../include/pixelux/ui.hpp) |
+| UI の配置と見た目 | アンカー、伸縮、グリッド、9スライス、スキン、発光、表示と非表示、画面遷移 | [`Grid`、`UISkin`、`UIMotion`、`ScreenTransition`](../include/pixelux/ui_design.hpp) |
+| UI の操作 | 画像ボタン、チェック、スライダー、文字編集、スクロール、ツールチップ、方向移動、ドラッグ、ポップアップ、モーダル | [`UI`](../include/pixelux/ui.hpp) ・ [実装例](UI.md) |
+| 文字と台詞 | TTF・OTF・TTC、折り返し、縁取り、ルビ、文字送り、部分着色、アイコン、文字単位の動き | [`Font`、`TextStyle`、`RichText`](../include/pixelux/ui_text.hpp) |
 | マップ制作 | Tiled の直交 TMJ・外部 TSJ、LDtk の外部レベル・IntGrid・エンティティ、オートタイル、可視範囲の列挙 | [`TileWorld`、`TileGrid`](../include/pixelux/tiles.hpp) |
 | 広い世界 | 負の座標、32×32 タイル単位の非同期読み込み、カメラ近傍の精度維持、変更したチャンクの保存と再訪時の復元 | [`ChunkStream`](../include/pixelux/tiles.hpp)、[`TileView`、`PersistentTiles`](../include/pixelux/stream.hpp) |
 | 経路と行動 | 進入コスト付き A*、近くの個体の検索、条件・順序・待機を組み合わせる行動ツリー | [`astar`、`SpatialIndex`、`Behavior`](../include/pixelux/ai.hpp) |
@@ -138,7 +141,7 @@ struct RainStreet {
 ### 実装前に確認する点
 
 - **更新と描画**　`update` は 120 Hz の固定刻みです。描画のたびに `Frame` の光源、材質、エフェクト設定などが初期化されます。時刻や波の状態はシーンに保持し、`draw` でそのフレームに必要な値を渡します。描画時の UI には `Context::frameInput` を使います。
-- **素材の形式**　Aseprite は PNG と JSON を使い、アトラスへの回転格納を無効にします。Tiled は直交マップを JSON 形式の TMJ で書き出します。日本語 UI は使用フォントに必要な文字があるか `Font::supports` で確認できます。IME 変換中の候補表示は対象外です。
+- **素材の形式**　Aseprite は PNG と JSON を使い、アトラスへの回転格納を無効にします。Tiled は直交マップを JSON 形式の TMJ で書き出します。日本語 UI は使用フォントに必要な文字があるか `Font::supports` で確認できます。Windows では IME の未確定文字を入力欄に表示し、候補一覧は OS に任せます。
 - **保存の対象**　`Prefabs` には保存したい型を登録します。素材や剛体は永続 ID と設定から復元します。`PersistentTiles` は変更したタイルを扱い、終了前の `checkpoint()` で常駐中の変更も書き出します。削った地形の画素、植物の成長、個体の状態は別途保存方法を決めます。
 - **構成の違い**　`PIXELUX_WITH_PHYSICS`、`PIXELUX_WITH_AUDIO`、`PIXELUX_WITH_LUA` が対象機能のビルド設定です。Lua は信頼できるゲーム用スクリプトを想定しています。[導入方法と対応形式](Runtime.md) も参照してください。
 
@@ -173,6 +176,7 @@ struct RainStreet {
 
 | 確認したいこと | リポジトリ内の例 |
 |---|---|
+| アイテムの移動・確認、名前の編集、画面切り替え | [旅のかばん](../examples/ui_sample.hpp) ・ [操作テスト](../tests/ui_sample.cpp) |
 | 最小限のゲームループ、歩行とジャンプ | [足場とプレイヤー](../examples/starter.cpp) |
 | 入力、シーン、発光する物体、壁の影、描画解像度 | [ランタン](../examples/runtime.cpp) ・ [間接光の検査](../tests/radiance.cpp) |
 | 昼夜や天候が変わる湖の描き方 | [シーン全体](../examples/lake.cpp) ・ [反射面の設定](../examples/distance.cpp) ・ [画面例](LumenLake.png) |
@@ -186,12 +190,13 @@ CMake 3.24 以上、Ninja、C++20 コンパイラ、Vulkan が動く環境で、
 
 ```powershell
 cmake -S . -B build/game -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/game --parallel 8 --target PixeluxGallery PixeluxRuntime
+cmake --build build/game --parallel 8 --target PixeluxGallery PixeluxRuntime PixeluxUI
 ./build/game/PixeluxGallery.exe --list --starred
 ./build/game/PixeluxGallery.exe --id 45 --clean --split --time 0.86 --capture build/astra-water.png
 ```
 
 最後の行で **045 水面反射** の比較画像を `build/astra-water.png` に保存できます。`--id` を 13、94 に変え、保存先を別の名前にすれば、冒頭の影と減色も同じ条件で比較できます。
 
+- **UI を操作する**　`./build/game/PixeluxUI.exe` で起動します。F2 で設定、M でかばんの開閉、1 ～ 3 で UI の解像度変更、0 で自動調整に戻ります。
 - **効果を一つずつ見る**　`./build/game/PixeluxGallery.exe` で起動します。番号を入力して Enter、Space で効果の切り替え、C で左が無効・右が有効の比較、P で一時停止、F で ★ に絞り込みます。
 - **照明とドットの密度を比べる**　`./build/game/PixeluxRuntime.exe` で起動します。WASD でランタンを動かし、F1 で距離場、F2 で間接光の有無、F3 で間接光だけの表示を切り替えます。1 と 2 で解像度が変わります。

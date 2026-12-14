@@ -6,7 +6,7 @@ $dist=Join-Path $root 'dist'
 $dest=Join-Path $dist 'Pixelux'
 $licenses=Join-Path $dest 'licenses'
 New-Item -ItemType Directory -Path "$licenses" -Force | Out-Null
-foreach($app in 'PixeluxGallery.exe','LumenLake.exe','PixeluxStarter.exe','PixeluxRuntime.exe','PixeluxBench.exe') {
+foreach($app in 'PixeluxUI.exe','PixeluxGallery.exe','LumenLake.exe','PixeluxStarter.exe','PixeluxRuntime.exe','PixeluxBench.exe') {
     $target=Join-Path $dest $app
     Copy-Item -LiteralPath (Join-Path $bin $app) -Destination $target -Force
     if (Get-Command strip -ErrorAction SilentlyContinue) {

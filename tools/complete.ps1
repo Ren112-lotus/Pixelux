@@ -24,7 +24,8 @@ if(!(Test-Path -LiteralPath (Join-Path $root 'dist/Pixelux-Effects.html'))) {
 $include='.gitignore','CMakeLists.txt','README.md','cmake','docs','examples','include','shaders','src',
          'tests','tools','dist/Pixelux','dist/Pixelux-Windows-x64.zip','dist/Pixelux-SDK-MinGW-x64.zip',
          'dist/Pixelux-Effects.html'
-$dest=Join-Path $root 'dist/Pixelux-Complete.zip'
+$dist=Join-Path $root 'dist'
+$dest=Join-Path $dist 'Pixelux-Complete.zip'
 $temp="$dest.$([Guid]::NewGuid().ToString('N')).tmp"
 $zip=[IO.Compression.ZipFile]::Open($temp,[IO.Compression.ZipArchiveMode]::Create,[Text.Encoding]::UTF8)
 try {
@@ -48,4 +49,9 @@ try {
     $zip.Dispose()
 }
 [IO.File]::Move($temp,$dest,$true)
+$sums=foreach($name in 'Pixelux-Complete.zip','Pixelux-SDK-MinGW-x64.zip','Pixelux-Windows-x64.zip') {
+    $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dist $name)).Hash.ToLowerInvariant()
+    "$hash  $name"
+}
+Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Value $sums -Encoding utf8NoBOM
 Get-Item -LiteralPath $dest | Select-Object FullName,Length

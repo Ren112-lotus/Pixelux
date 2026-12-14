@@ -32,7 +32,7 @@ void exercise(const std::filesystem::path& output) {
         ui.field(4,list.next(32),text);
         auto area=ui.scroll(list.next(30),offset,120);
         ui.panel(area,rgb(0x123442));
-        ui.label({area.x,area.y+90,area.w,30},"Pixelux  /  6.0",Align::Center);
+        ui.label({area.x,area.y+90,area.w,30},"Pixelux  /  7.0",Align::Center);
         ui.popClip();
         ui.end();
     };
