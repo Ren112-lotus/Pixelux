@@ -6,6 +6,7 @@ C++20 と Vulkan で作る、ドット絵向けの 2D ゲームエンジンで�
 
 | 目的 | 入口 |
 |---|---|
+| Astra で使える機能を探す | [Astra 向け機能ガイド](docs/Astra.md) ・ 場面別の組み合わせ、対応 API、ゲーム側で決めること |
 | 新しいゲームを作る | [開発ガイド](docs/Runtime.md) ・ [インストール用の CMake サンプル](cmake/sample/CMakeLists.txt) ・ [新しい API の使用例](examples/runtime.cpp) |
 | 地形を削る、水や風を動かす、群れを作る | [独立した5つの環境モジュール](docs/Modules.md) |
 | 光や材質を調整する | [描画の流れ](docs/Rendering.md) ・ [スプライト、距離場、間接光、独自シェーダー](docs/GPU.md) |
