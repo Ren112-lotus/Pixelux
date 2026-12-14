@@ -1,0 +1,29 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Input { vec4 src[]; };
+layout(std430,binding=3) writeonly buffer Output { vec4 dst[]; };
+
+// Separable normalized kernel truncated at three standard deviations.
+// Recurrence for exp(-i*i/(2*sigma^2)) avoids an exponential for every tap.
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(outside(p)) return;
+    ivec2 axis=pc.pass==1?ivec2(1,0):ivec2(0,1);
+    float sigma=clamp(fx.blur.z*unitScale(),.01,16.);
+    int radius=int(ceil(3.*sigma));
+    float step=exp(-.5/(sigma*sigma));
+    float ratio=step,factor=step*step;
+    vec3 sum=src[indexOf(p)].rgb;
+    float total=1.;
+    float weight=1.;
+    for(int j=1;j<=radius;++j) {
+        weight*=ratio;
+        ratio*=factor;
+        ivec2 offset=axis*j;
+        sum+=weight*(src[indexOf(p+offset)].rgb+src[indexOf(p-offset)].rgb);
+        total+=2.*weight;
+    }
+    dst[indexOf(p)]=vec4(sum/total,1.);
+}

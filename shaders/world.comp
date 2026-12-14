@@ -1,0 +1,29 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Layers { uint pixels[]; };
+layout(std430,binding=1) readonly buffer Material { uvec4 surface[]; };
+layout(std430,binding=2) readonly buffer Data { uint data[]; };
+layout(std430,binding=3) writeonly buffer HDR { vec4 image[]; };
+#include "water.glsl"
+#include "lighting.glsl"
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(outside(p)) return;
+    int i=indexOf(p);
+    if(fx.diagnostics.x!=0u) {
+        float d=uintBitsToFloat(data[fx.distanceField.x+uint(i)]);
+        vec3 tint=d<0.?vec3(1.,.28,.19):vec3(.09,.75,1.);
+        image[i]=vec4(tint*(.12+.88*exp(-abs(d)/12.)),1.);
+        return;
+    }
+    vec3 base=unpackUnorm4x8(pixels[i]).rgb;
+    if(pc.water>0) {
+        base=reflections(p,base);
+        vec4 over=unpackUnorm4x8(pixels[i+pc.size.x*pc.size.y]);
+        base=base*(1.-over.a)+over.rgb;
+    }
+    vec3 lit=shade(p,base);
+    image[i]=vec4(fx.optics.w>0.?lit:clamp(lit,0.,1.),1.);
+}

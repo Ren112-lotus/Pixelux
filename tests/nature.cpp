@@ -1,0 +1,53 @@
+#include "check.hpp"
+#include <pixelux/nature.hpp>
+using namespace px;
+using test::near;
+int main(){return test::run([]{
+    WindField wind({16,12},8);
+    wind.source.velocity={30,0};
+    wind.source.gust=0;
+    wind.obstacle(5,4,true);
+    for(int i=0;i<120;++i) wind.advance(.01f);
+    CHECK(near(wind.at({44,36}).x,0) && near(wind.at({36,36}).x,0));
+    CHECK(wind.at({12,12}).x>25);
+    Vegetation lawn;
+    lawn.blades.push_back({{12,12}});
+    lawn.touch({12,12},12,{80,0});
+    lawn.advance(wind,.04f);
+    CHECK(lawn.tip(0).x>12 && near(length(lawn.tip(0)-Vec2{12,12}),8));
+    Canvas c({64,64});
+    lawn.draw(c);
+    CHECK(c.get(12,12)!=0);
+    GroundCover floor({8,6});
+    floor.evaporation=0;
+    floor.at(3,3).height=-1;
+    floor.at(0,0).exposure=0;
+    floor.advance(.5f,{.5f,1,0},-4);
+    CHECK(floor.at(3,3).water>floor.at(2,3).water && floor.at(0,0).snow==0);
+    CHECK((floor.puddles(.4f).pixels[3+3*8]>>24)!=0);
+    CHECK((floor.puddles(.4f).pixels[0]>>24)==0);
+    floor.press({3.5f,3.5f},{1,2},.8f);
+    floor.stamp(Sprite{1,1,{rgb(0xffffff)}},{5,4},1);
+    CHECK(near(floor.at(3,3).imprint,.8f) && floor.at(5,4).imprint==1);
+    for(int i=0;i<20;++i) floor.advance(.1f,{},10);
+    float mass=0;
+    for(int y=0;y<6;++y) for(int x=0;x<8;++x) mass+=floor.at(x,y).water;
+    CHECK(near(mass,47*.75f,.001f) && near(floor.at(3,3).imprint,.3f));
+    std::array<Color,2> colors{rgb(0x112222),rgb(0xff88aa)};
+    CHECK(cycleColor(colors,-.5f)==colors[1]);
+    Flock group;
+    group.agents={{{4,4}},{{8,4}},{{8,9},{},2}};
+    group.advance(.1f);
+    CHECK(group.agents[0].position.x<4 && group.agents[1].position.x>8 && near(group.agents[2].position.x,8));
+    group.advance(.1f,[](const Agent&){return Vec2{0,1000};});
+    CHECK(group.agents[2].position.y>9 && length(group.agents[2].velocity)<=8);
+    WaterInteraction pond({0,20,100,40},{64,32});
+    CHECK(pond.move({40,18},{41,22},.02f));
+    CHECK(!pond.move({130,18},{130,25},.02f));
+    pond.advance(1.f/60);
+    Frame f; f.begin({100,60},1);
+    f.reflect({20});
+    pond.apply(f);
+    CHECK(f.ripples().size()==1 && f.waveSize()==Size{64,32});
+    CHECK(std::any_of(f.waveSamples().begin(),f.waveSamples().end(),[](float v){return std::abs(v)>.001f;}));
+});}

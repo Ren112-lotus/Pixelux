@@ -1,0 +1,27 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+layout(local_size_x=16,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer HDR { vec4 src[]; };
+layout(std430,binding=1) buffer History { float adapted; uint previous[]; };
+shared float sums[128];
+void main() {
+    uint lane=gl_LocalInvocationIndex;
+    float logSum=0.;
+    for(int j=0;j<8;++j) {
+        vec2 uv=(vec2(gl_LocalInvocationID.xy)+vec2((j&1)*16,(j>>1)*8)+.5)/32.;
+        vec3 c=src[indexOf(ivec2(uv*pc.size))].rgb;
+        logSum+=log(max(.001,luma(c)));
+    }
+    sums[lane]=logSum;
+    barrier();
+    for(int stride=64;stride>0;stride/=2) {
+        if(lane<uint(stride)) sums[lane]+=sums[lane+stride];
+        barrier();
+    }
+    if(lane==0u) {
+        float target=clamp(fx.meter.y/exp(sums[0]/1024.),.125,8.);
+        if(fx.world.z>.5 || adapted<=0.) adapted=target;
+        else adapted=mix(adapted,target,1.-exp(-fx.world.y*fx.meter.z));
+    }
+}

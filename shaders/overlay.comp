@@ -1,0 +1,45 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Base { uint low[]; };
+layout(std430,binding=1) readonly buffer Overlay { uint high[]; };
+layout(std430,binding=2) readonly buffer View { uint secondary[]; };
+layout(std430,binding=3) writeonly buffer Composite { uint result[]; };
+vec3 at(ivec2 p) { return unpackUnorm4x8(low[indexOf(p)]).rgb; }
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=ivec2(fx.outputInfo.xy);
+    if(any(greaterThanEqual(p,size))) return;
+    int i=p.x+size.x*p.y;
+    vec2 uv=(vec2(p)+.5-fx.target.xy)/fx.target.zw;
+    vec3 under=vec3(0);
+    if(all(greaterThanEqual(uv,vec2(0))) && all(lessThan(uv,vec2(1)))) {
+        vec2 pos=uv*pc.size;
+        under=at(ivec2(pos));
+        if(fx.outputInfo.z!=0u) {
+            vec2 t=fract(pos-.5);
+            ivec2 a=ivec2(floor(pos-.5));
+            under=mix(mix(at(a),at(a+ivec2(1,0)),t.x),
+                      mix(at(a+ivec2(0,1)),at(a+ivec2(1)),t.x),t.y);
+        }
+    }
+    if(fx.outputInfo.w!=0u) {
+        vec4 over=unpackUnorm4x8(high[i]);
+        under=under*(1.-over.a)+over.rgb;
+    }
+    if(fx.viewInfo.x!=0u) {
+        vec2 local=vec2(p)-fx.viewArea.xy;
+        if(all(greaterThanEqual(local,vec2(0))) && all(lessThan(local,fx.viewArea.zw))) {
+            if(local.x<float(fx.viewInfo.z)) {
+                uvec2 texel=uvec2((local+.5)/fx.viewArea.zw*vec2(fx.viewInfo.xy));
+                texel=min(texel,fx.viewInfo.xy-1u);
+                under=unpackUnorm4x8(secondary[texel.x+texel.y*fx.viewInfo.x]).rgb;
+            } else if(local.x==float(fx.viewInfo.z) && fx.viewInfo.z>0u) {
+                vec4 line=unpackUnorm4x8(fx.viewInfo.w);
+                under=mix(under,line.rgb,line.a);
+            }
+        }
+    }
+    result[i]=packUnorm4x8(vec4(under,1));
+}

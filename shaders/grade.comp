@@ -1,0 +1,87 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer HDR { vec4 src[]; };
+layout(std430,binding=1) readonly buffer Tables { uint entries[]; };
+layout(std430,binding=2) readonly buffer History { float adapted; uint previous[]; };
+layout(std430,binding=3) writeonly buffer Output { uint result[]; };
+#include "color.glsl"
+
+vec3 prev(ivec2 pos) { return unpackUnorm4x8(previous[indexOf(pos)]).rgb; }
+vec3 temporal(vec3 c,ivec2 p) {
+    if(fx.world.w<.5) return c;
+    vec3 last=prev(p);
+    if(fx.crt.w>0.) c=max(c,last*vec3(.92,.99,.84)*fx.crt.w);
+    if(fx.physical.z>0.) c=mix(c,last,fx.physical.z);
+    if(fx.temporal.x>0.) {
+        ivec2 cell=p/12;
+        float seed=floor(pc.time*4.);
+        float amount=hash21(vec2(cell)+seed);
+        ivec2 delta=ivec2(round((vec2(amount,hash21(vec2(cell)+9.6+seed))-.5)*vec2(30,15)));
+        vec3 displaced=prev(p+delta);
+        float error=length(displaced-c);
+        float block=step(.33,amount)*smoothstep(.03,.26,error);
+        c=mix(c,displaced+clamp(c-last,-.06,.06),fx.temporal.x*block);
+    }
+    if(fx.temporal.y>0.) c=mix(c,prev(p-ivec2(round(fx.temporal.zw))),fx.temporal.y);
+    return c;
+}
+vec3 displayColor(vec3 c,ivec2 p) {
+    vec2 uv=screenUV(p),d=uv*2.-1.;
+    float timeFrame=floor(pc.time*24.);
+    if(fx.vision.x>0.) {
+        float heat=clamp(luma(c),0.,1.);
+        vec3 thermal=clamp(1.5-abs(heat*4.-vec3(3,2,1)),0.,1.);
+        c=mix(c,mix(thermal,vec3(1,.96,.75),smoothstep(.91,1.,heat)),fx.vision.x);
+    }
+    if(fx.vision.y>0.) {
+        float signal=sqrt(max(0.,luma(c)))+.17*(hash21(vec2(p)+timeFrame)-.5);
+        vec3 night=vec3(.32,1.,.41)*signal*(1.3-.49*dot(d,d));
+        c=mix(c,night,fx.vision.y);
+    }
+    if(fx.crt.x>0.) {
+        c=mix(c,pow(max(c,vec3(0)),vec3(1.19))*1.23,fx.crt.x);
+        c*=1.-.36*fx.crt.x*smoothstep(.62,1.88,dot(d,d));
+    }
+    if((p.y&1)!=0) c*=1.-clamp(fx.crt.y+.19*fx.crt.x,0.,1.);
+    if(fx.crt.z>0. || fx.crt.x>0.) {
+        int triad=(p.x+(p.y&1))%3;
+        vec3 phosphor=vec3(.7);
+        phosphor[triad]=1.54;
+        c*=mix(vec3(1),phosphor,fx.crt.z+.34*fx.crt.x);
+    }
+    if(fx.physical.y>0.) {
+        bool border=(p.x%4==0 || p.y%4==0);
+        c*=1.-fx.physical.y*(border?.55:.03);
+    }
+    if(fx.analog.w>0.) {
+        float n=hash21(vec2(p.x/2,p.y)+timeFrame)-.5;
+        c+=n*fx.analog.w;
+    }
+    if(fx.physical.x>0.) {
+        float band=sin(uv.y*59.-pc.time*3.3)*sin(uv.y*11.-pc.time*2.);
+        c+=fx.physical.x*band*vec3(.18,.18,.19);
+    }
+    if(fx.physical.w>0.) c+=(hash21(vec2(p)+timeFrame*1.37)-.5)*fx.physical.w*(.32+.72*luma(c));
+    if(fx.film.x>0.) {
+        float r=hash21(vec2(float(p.x),floor(timeFrame*.19)));
+        float scratch=step(.989,r)*smoothstep(-.35,.61,sin(uv.y*11.+r*55.+pc.time));
+        float flecks=step(.9993,hash21(vec2(p)+timeFrame));
+        c+=vec3(.78,.72,.66)*(scratch*.56+flecks)*fx.film.x;
+    }
+    if(fx.film.y>0.) c*=1.+fx.film.y*(.66*sin(pc.time*26.)+hash21(vec2(timeFrame,7))-.5);
+    return c*(1.-pc.vignette*smoothstep(.32,2.,dot(d,d)));
+}
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(outside(p)) return;
+    int i=indexOf(p);
+    if(fx.world.w>1.5) {result[i]=previous[i];return;}
+    vec3 hdr=src[i].rgb;
+    vec3 c=gradeColor(fx.optics.w>0.?hdr:clamp(hdr,0.,1.));
+    c=displayColor(c,p);
+    c=temporal(c,p);
+    c=quantize(c,p);
+    result[i]=packUnorm4x8(vec4(c,1));
+}

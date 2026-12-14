@@ -1,0 +1,31 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "post.inc"
+void main() {
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    if(!inBounds(pixel)) return;
+    int i=offsetOf(pixel);
+    vec3 a=inputA[i].rgb,b=inputB[i].rgb;
+    vec4 p=post.param[0];
+    switch(post.operation) {
+    case 1u: a*=p.rgb;break;
+    case 2u: a+=b*p.x;break;
+    case 3u: a=mix(a,b,clamp(p.x,0.,1.));break;
+    case 4u: a*=b;break;
+    case 5u: a=max(a-p.x,vec3(0.));break;
+    case 6u: a=1.-a;break;
+    case 7u: {
+        vec3 color=vec3(0.);
+        int radius=int(clamp(p.z,1.,32.));
+        float total=0.;
+        for(int j=-radius;j<=radius;++j) {
+            float w=exp(-2.*float(j*j)/float(radius*radius));
+            color+=inputA[offsetOf(pixel+ivec2(round(p.xy*float(j))))].rgb*w;
+            total+=w;
+        }
+        a=color/total;
+        break;
+    }
+    }
+    outputColor[i]=vec4(max(a,vec3(0)),1.);
+}

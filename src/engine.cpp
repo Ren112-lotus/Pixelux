@@ -1,0 +1,196 @@
+#include "renderer.hpp"
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+#include <chrono>
+#include <iostream>
+#include <stdexcept>
+#include <utility>
+
+namespace px {
+namespace {
+struct System {
+    System() {
+        glfwSetErrorCallback([](int, const char* msg){std::cerr<<"GLFW: "<<msg<<'\n';});
+        if (!glfwInit()) throw std::runtime_error("GLFW failed to initialize");
+    }
+    ~System() { glfwTerminate(); }
+};
+Input& input(GLFWwindow* window) {
+    return *static_cast<Input*>(glfwGetWindowUserPointer(window));
+}
+void bindInput(GLFWwindow* window, Input& state) {
+    glfwSetWindowUserPointer(window,&state);
+    glfwSetKeyCallback(window,[](GLFWwindow* w,int key,int,int action,int){
+        auto& in=input(w);
+        if (unsigned(key)>=in.held.size()) return;
+        if (action==GLFW_PRESS) in.edge[key]=true;
+        in.held[key]=action!=GLFW_RELEASE;
+    });
+    glfwSetMouseButtonCallback(window,[](GLFWwindow* w,int button,int action,int){
+        auto& in=input(w);
+        if(unsigned(button)>=in.buttons.size()) return;
+        in.buttons[button]=action==GLFW_PRESS;
+        in.clicks[button]|=in.buttons[button];
+        if (button!=GLFW_MOUSE_BUTTON_LEFT) return;
+        in.mouseDown=action==GLFW_PRESS;
+        in.clicked|=in.mouseDown;
+    });
+    glfwSetCharCallback(window,[](GLFWwindow* w,unsigned int codepoint){
+        input(w).typed.push_back(char32_t(codepoint));
+    });
+    glfwSetScrollCallback(window,[](GLFWwindow* w,double,double dy) {
+        input(w).scroll+=float(dy);
+    });
+    glfwSetWindowFocusCallback(window,[](GLFWwindow* w,int focused){
+        if (!focused) input(w)={};
+    });
+}
+void gamepads(Input& input,bool active) {
+    for(int i=0;i<int(input.pads.size());++i) {
+        auto& pad=input.pads[i];
+        GLFWgamepadstate state{};
+        if(!active || !glfwGetGamepadState(GLFW_JOYSTICK_1+i,&state)) { pad={}; continue; }
+        pad.connected=true;
+        for(size_t j=0;j<pad.held.size();++j) {
+            bool down=state.buttons[j]==GLFW_PRESS;
+            pad.edge[j]|=down && !pad.held[j];
+            pad.held[j]=down;
+        }
+        for(size_t j=0;j<pad.axes.size();++j) {
+            float axis=std::clamp(state.axes[j],-1.f,1.f);
+            pad.axes[j]=j>=GLFW_GAMEPAD_AXIS_LEFT_TRIGGER?.5f+.5f*axis:axis;
+        }
+    }
+}
+void cursor(GLFWwindow* window, Context& c) {
+    double x,y;
+    Size windowSize, fb;
+    glfwGetCursorPos(window,&x,&y);
+    glfwGetWindowSize(window,&windowSize.w,&windowSize.h);
+    glfwGetFramebufferSize(window,&fb.w,&fb.h);
+    Rect r=viewport(fb,c.resolution,c.integerScale);
+    if (r.w==0 || r.h==0 || !windowSize.w || !windowSize.h) { c.input.inside=false; return; }
+    x=(x*fb.w/windowSize.w-r.x)/r.w;
+    y=(y*fb.h/windowSize.h-r.y)/r.h;
+    c.input.inside=x>=0 && x<1 && y>=0 && y<1;
+    c.input.cursor={float(x),float(y)};
+    c.input.mouse={int(std::floor(x*c.resolution.w)),int(std::floor(y*c.resolution.h))};
+}
+void toggleScreen(GLFWwindow* window, bool fullscreen, Rect& restore) {
+    if (fullscreen) {
+        glfwGetWindowPos(window,&restore.x,&restore.y);
+        glfwGetWindowSize(window,&restore.w,&restore.h);
+        auto* monitor=glfwGetPrimaryMonitor();
+        const auto* m=glfwGetVideoMode(monitor);
+        glfwSetWindowMonitor(window,monitor,0,0,m->width,m->height,m->refreshRate);
+    } else glfwSetWindowMonitor(window,nullptr,restore.x,restore.y,restore.w,restore.h,GLFW_DONT_CARE);
+}
+std::filesystem::path captureName() {
+    using namespace std::chrono;
+    return std::filesystem::path("captures")/("Pixelux-"+std::to_string(
+        duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count())+".png");
+}
+} // namespace
+
+int run(Game& game,const Config& config) {
+    Context context{};
+    context.setResolution(config.resolution.w,config.resolution.h);
+    context.integerScale=config.integerScale;
+    context.pixelPerfect=config.pixelPerfect;
+    context.time=config.startTime;
+    System system;
+    glfwWindowHint(GLFW_CLIENT_API,GLFW_NO_API);
+    glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);
+    Size size=config.window;
+    int left,top,width,height;
+    glfwGetMonitorWorkarea(glfwGetPrimaryMonitor(),&left,&top,&width,&height);
+    size.w=std::min(size.w,std::max(320,width-48));
+    size.h=std::min(size.h,std::max(180,height-80));
+    std::unique_ptr<GLFWwindow,decltype(&glfwDestroyWindow)> holder(
+        glfwCreateWindow(size.w,size.h,config.title.c_str(),nullptr,nullptr),glfwDestroyWindow);
+    GLFWwindow* w=holder.get();
+    if (!w) throw std::runtime_error("Cannot create a GLFW window");
+    glfwSetWindowPos(w,left+(width-size.w)/2,top+(height-size.h)/2);
+    bindInput(w,context.input);
+    Renderer renderer(w);
+    std::cout<<"Pixelux / Vulkan / "<<renderer.gpu()<<std::endl;
+    Frame frame;
+    Rect restore{};
+    Size lastSize{};
+    bool lastScale=false,fullscreen=false;
+    constexpr double step=1.0/120;
+    double last=glfwGetTime(), accumulator=step;
+    int frames=0;
+    while (!glfwWindowShouldClose(w) && !context.quit) {
+        FrameStats stats{};
+        glfwPollEvents();
+        int fw,fh;
+        glfwGetFramebufferSize(w,&fw,&fh);
+        if (!fw || !fh || glfwGetWindowAttrib(w,GLFW_ICONIFIED)) {
+            glfwWaitEventsTimeout(.1);
+            last=glfwGetTime();
+            continue;
+        }
+        double now=glfwGetTime();
+        if (frames) accumulator+=config.limitFrames>0?1./60:std::min(.1,now-last);
+        last=now;
+        cursor(w,context);
+        double updateStart=glfwGetTime();
+        gamepads(context.input,glfwGetWindowAttrib(w,GLFW_FOCUSED)==GLFW_TRUE);
+        context.frameInput=context.input;
+        if(accumulator<step) {
+            // Input remains queued for the next simulation tick.
+            auto& snapshot=context.frameInput;
+            snapshot.edge.fill(false);
+            snapshot.clicked=false;
+            snapshot.clicks.fill(false);
+            snapshot.scroll=0;
+            snapshot.typed.clear();
+            for(auto& pad:snapshot.pads) pad.edge.fill(false);
+        }
+        while (accumulator>=step) {
+            auto& in=context.input;
+            if (config.shortcuts && in.pressed(Key::F11)) context.fullscreen=!context.fullscreen;
+            if (config.shortcuts && in.pressed(Key::F12)) context.capture=captureName();
+            if (config.shortcuts && in.pressed(Key::I)) context.integerScale=!context.integerScale;
+            game.update(context,float(step));
+            in.edge.fill(false);
+            in.clicked=false;
+            in.typed.clear();
+            in.clicks.fill(false);
+            for(auto& pad:in.pads) pad.edge.fill(false);
+            in.scroll=0;
+            context.time+=step;
+            accumulator-=step;
+        }
+        if (context.quit) break;
+        stats.updateMs=(glfwGetTime()-updateStart)*1000;
+        if (fullscreen!=context.fullscreen) {
+            fullscreen=context.fullscreen;
+            toggleScreen(w,fullscreen,restore);
+        }
+        if (lastSize!=context.resolution || lastScale!=context.integerScale) {
+            lastSize=context.resolution; lastScale=context.integerScale;
+            auto title=config.title+"  |  "+std::to_string(lastSize.w)+" x "+std::to_string(lastSize.h)
+                        +(lastScale?"  [Integer]":"  [Fit]")+"  |  Vulkan";
+            glfwSetWindowTitle(w,title.c_str());
+        }
+        double drawStart=glfwGetTime();
+        frame.begin(context.resolution,float(context.time));
+        game.draw(frame,context);
+        frame.flushLayers();
+        stats.drawMs=(glfwGetTime()-drawStart)*1000;
+        stats.frame=uint64_t(frames);
+        if (config.limitFrames && frames+1==config.limitFrames && !config.capture.empty())
+            context.capture=config.capture;
+        if (!renderer.present(frame,context.integerScale,context.pixelPerfect,context.capture,
+                              config.readback,config.profile?&stats:nullptr)) continue;
+        if(config.profile) config.profile(stats);
+        context.capture.clear();
+        if (frames==0 && !config.hidden) glfwShowWindow(w);
+        if (config.limitFrames && frames+1>=config.limitFrames) break;
+        ++frames;
+    }
+    return 0;
+}
+} // namespace px

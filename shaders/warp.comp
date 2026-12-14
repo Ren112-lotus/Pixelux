@@ -1,0 +1,145 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Input { vec4 src[]; };
+layout(std430,binding=1) readonly buffer Material { uvec4 surface[]; };
+layout(std430,binding=3) writeonly buffer HDR { vec4 outputColor[]; };
+vec3 at(vec2 p) { return src[indexOf(ivec2(round(p)))].rgb; }
+
+vec2 distortedUV(vec2 uv) {
+    vec2 aspect=vec2(float(pc.size.x)/pc.size.y,1.);
+    vec2 v=uv-.5;
+    float lens=fx.optics.z;
+    if(lens!=0.) uv+=v*dot(v,v)*lens;
+    float curve=fx.analog.x+.38*fx.crt.x;
+    if(curve!=0.) uv+=curve*v*v.yx*v.yx*.65;
+    vec2 ray=(uv-fx.shock.xy)*aspect;
+    float d=length(ray);
+    if(fx.pattern.z>0.) {
+        float period=6.2831853/fx.vision.w;
+        float a=atan(ray.y,ray.x);
+        a=abs(mod(a,period)-period*.5);
+        vec2 tile=vec2(cos(a),sin(a))*d/aspect+fx.shock.xy;
+        uv=mix(uv,1.-abs(mod(tile,2.)-1.),fx.pattern.z);
+    }
+    if(fx.warp.x!=0.) {
+        uv+=fx.warp.x*.032*vec2(sin(uv.y*27.+pc.time*2.),cos(uv.x*32.-pc.time*3.));
+    }
+    if(fx.warp.y!=0.) {
+        float x=(d-fx.shock.z)/fx.shock.w;
+        uv+=safeNormal(ray)*x*exp(-x*x)*.13*fx.warp.y/aspect;
+    }
+    if(fx.edges.x!=0.) {
+        uv+=safeNormal(ray)*sin(d*90.-pc.time*6.)*exp(-d*.97)*fx.edges.x*.012/aspect;
+    }
+    if(fx.pattern.w!=0.) {
+        float n=smoothNoise(uv*vec2(12.,31.)+vec2(0.,pc.time*3.));
+        uv.x+=(n-.5)*fx.pattern.w*.045*smoothstep(.16,.82,uv.y);
+    }
+    if(fx.analog.y>0.) {
+        float flutter=hash21(vec2(floor(uv.y*128.),floor(pc.time*25.)))-.5;
+        float tracking=exp(-90.*abs(uv.y-fract(pc.time*.19)));
+        uv.x+=fx.analog.y*(flutter*.009+tracking*.073+.003*sin(uv.y*126.+pc.time*14.));
+    }
+    if(fx.physical.x>0.) uv.x+=fx.physical.x*sin(uv.y*121.-pc.time*4.)*.011;
+    if(fx.warp.z>0.) {
+        vec2 block=vec2(floor(uv.y*27.),floor(pc.time*8.));
+        float n=hash21(block);
+        uv.x+=fx.warp.z*step(.65,n)*(hash21(block+1.)-.5)*.36;
+        uv.y+=fx.warp.z*step(.94,n)*.06;
+    }
+    return uv;
+}
+vec2 blockSample(ivec2 p,vec2 pos) {
+    float pitch=fx.blocks.x;
+    if(fx.blocks.y!=0.) {
+        float depth=fx.scene.x!=0u?depthOf(surface[indexOf(p)]):1.-screenUV(p).y;
+        pitch=max(1.,pitch+floor(depth*fx.blocks.y));
+    }
+    if(fx.blocks.w>0.) pitch=max(pitch,1.+floor(46.*sin(clamp(fx.blocks.w,0.,1.)*3.14159)));
+    if(pitch>1.) pos=floor((pos+.5)/pitch)*pitch+floor(pitch*.5);
+    if(fx.blocks.z<1.) {
+        vec2 resolution=max(vec2(1),round(vec2(pc.size)*fx.blocks.z));
+        pos=(floor((pos+.5)/pc.size*resolution)+.5)*pc.size/resolution-.5;
+    }
+    if(fx.pixelFX.y!=0.) {
+        vec2 cell=floor(pos/3.)+floor(pc.time*5.);
+        pos+=(vec2(hash21(cell),hash21(cell+31.77))-.5)*fx.pixelFX.y*12.;
+    }
+    return pos;
+}
+vec3 sampleChannels(vec2 pt,vec2 uv) {
+    vec3 c=at(pt);
+    vec2 d=uv-.5;
+    vec2 separation=fx.flare.w*d*dot(d,d)*26.*unitScale()+vec2(fx.warp.w*6.*unitScale(),0.);
+    if(fx.warp.z>0.) separation.x+=fx.warp.z*step(.73,hash21(vec2(floor(pt.y/9.),floor(pc.time*9.))))*6.;
+    if(dot(separation,separation)>0.) {
+        c.r=at(pt+separation).r;
+        c.b=at(pt-separation).b;
+    }
+    float ntsc=fx.analog.z+fx.analog.y*.56;
+    if(ntsc>0.) {
+        // Keep luma sharper than the chroma signal. Shift I and Q in opposite directions.
+        vec3 I=vec3(.596,-.274,-.322),Q=vec3(.211,-.523,.312);
+        vec2 chroma=vec2(0);
+        for(int j=-2;j<=2;++j) {
+            chroma+=vec2(dot(at(pt+vec2(j-1,0)),I),dot(at(pt+vec2(j+1,0)),Q));
+        }
+        chroma*=.2;
+        float phase=sin((pt.x+pt.y)*3.141593+pc.time*12.);
+        chroma.y+=phase*(luma(at(pt+vec2(1,0)))-luma(c))*.35;
+        vec3 composite=vec3(luma(c))+chroma.x*vec3(.956,-.272,-1.106)+chroma.y*vec3(.621,-.647,1.703);
+        c=mix(c,composite,clamp(ntsc,0.,1.));
+    }
+    return c;
+}
+vec3 filterEdges(vec3 c,vec2 pos) {
+    if(fx.edges.y==0. && fx.edges.z==0. && fx.edges.w==0. && fx.pixelFX.x==0.) return c;
+    vec3 l=at(pos-vec2(1,0)),r=at(pos+vec2(1,0));
+    vec3 u=at(pos-vec2(0,1)),d=at(pos+vec2(0,1));
+    vec3 base=at(pos);
+    float gradient=length(vec2(luma(r-l),luma(d-u)));
+    float edge=smoothstep(.09,.34,gradient);
+    c+=fx.edges.z*(base-(l+r+u+d)*.25);
+    if(fx.edges.w>0.) c=mix(c,vec3(.5+1.4*luma(r+d-l-u)),fx.edges.w);
+    if(fx.edges.y>0.) c=mix(c,vec3(edge),fx.edges.y);
+    if(fx.pixelFX.x>0.) c=mix(c,fx.outlineColor.rgb,edge*fx.pixelFX.x);
+    return c;
+}
+vec3 patternAt(vec3 c,vec2 pos) {
+    if(fx.pattern.x<=0. && fx.pattern.y<=0.) return c;
+    float size=fx.vision.z;
+    vec2 origin=floor((pos+.5)/size)*size;
+    vec2 local=(pos+.5-origin)/size;
+    vec3 avg=(at(origin+vec2(.3,.3)*size)+at(origin+vec2(.7,.3)*size)
+             +at(origin+vec2(.3,.7)*size)+at(origin+vec2(.7,.7)*size))*.25;
+    float l=clamp(luma(avg),0.,1.);
+    if(fx.pattern.x>0.) {
+        float dotMask=step(length(local-.5),sqrt(1.-l)*.61);
+        c=mix(c,mix(vec3(.99,.91,.74),avg*.36,dotMask),fx.pattern.x);
+    }
+    if(fx.pattern.y>0.) {
+        // 5 x 6 bitmap ramp, from a space to an at sign. Last column is spacing.
+        const uint glyphs[]=uint[](0u,0x00400000u,0x00401000u,0x00007800u,
+            0x00427880u,0x00a22800u,0x00a72800u,0x00a52bc0u,0x00f4a52fu,0x00e6b9ceu,0x01ef7bdeu);
+        uint bits=glyphs[clamp(int(l*12.),0,10)];
+        ivec2 q=ivec2(local*vec2(5,6));
+        float ink=float((bits>>uint(q.x+q.y*5))&1u);
+        c=mix(c,ink*(.43+.87*avg),fx.pattern.y);
+    }
+    return c;
+}
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(outside(p)) return;
+    vec2 uv=distortedUV(screenUV(p));
+    vec2 point=blockSample(p,uv*pc.size-.5);
+    vec3 c=sampleChannels(point,uv);
+    c=filterEdges(c,point);
+    c=patternAt(c,point);
+    if(fx.blocks.w>0.) c*=1.-smoothstep(.35,.54,fx.blocks.w)+smoothstep(.54,.73,fx.blocks.w);
+    if((fx.analog.x!=0. || fx.crt.x!=0. || fx.optics.z!=0.) &&
+       (any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1))))) c=vec3(0);
+    outputColor[indexOf(p)]=vec4(max(c,vec3(0)),1.);
+}

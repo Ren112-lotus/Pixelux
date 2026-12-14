@@ -1,0 +1,52 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Previous {uvec2 seeds[];};
+layout(std430,binding=1) readonly buffer Material {uvec4 surface[];};
+layout(std430,binding=2) writeonly buffer Field {uint data[];};
+layout(std430,binding=3) writeonly buffer Next {uvec2 result[];};
+const uint none=0xffffffffu;
+
+float squared(uint seed,ivec2 p) {
+    if(seed==none) return 1.e8;
+    vec2 diff=vec2(ivec2(seed&65535u,seed>>16)-p);
+    return dot(diff,diff);
+}
+uvec4 material(ivec2 p) {
+    if(fx.scene.x==0u) return uvec4(0);
+    return surface[indexOf(p)];
+}
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(outside(p)) return;
+    int i=indexOf(p);
+    if(pc.pass<0) {
+        uvec4 m=material(p);
+        bool occupied=((m.y|m.z)>>24)!=0u;
+        uint pos=uint(p.x)|(uint(p.y)<<16);
+        result[i]=occupied?uvec2(pos,none):uvec2(none,pos);
+    } else if(pc.pass>0) {
+        // Jump flood both occupied and empty seeds. The final repeated
+        // unit step reduces isolated nearest-neighbor errors at corners.
+        uvec2 best=seeds[i];
+        vec2 dist=vec2(squared(best.x,p),squared(best.y,p));
+        for(int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx) {
+            ivec2 q=p+ivec2(dx,dy)*pc.pass;
+            if((dx==0 && dy==0) || outside(q)) continue;
+            uvec2 pair=seeds[indexOf(q)];
+            vec2 d=vec2(squared(pair.x,p),squared(pair.y,p));
+            if(d.x<dist.x) {dist.x=d.x;best.x=pair.x;}
+            if(d.y<dist.y) {dist.y=d.y;best.y=pair.y;}
+        }
+        result[i]=best;
+    } else {
+        uvec2 seed=seeds[i];
+        float dist=sqrt(squared(seed.x,p))-sqrt(squared(seed.y,p));
+        data[fx.distanceField.x+uint(i)]=floatBitsToUint(dist);
+        if(fx.distanceField.z!=0u) {
+            uvec4 m=material(p);
+            data[fx.distanceField.x+uint(i+pc.size.x*pc.size.y)]=((m.y>>24)<<8)|(m.z>>24);
+        }
+    }
+}

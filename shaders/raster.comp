@@ -1,0 +1,41 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+#include "instances.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Jobs {Instance jobs[];};
+layout(std430,binding=1) readonly buffer Bins {uint words[];};
+layout(std430,binding=2) readonly buffer Atlas {uint texels[];};
+layout(std430,binding=3) buffer Layers {uint pixels[];};
+vec4 composite(vec4 dest,vec4 src,uint blend) {
+    if(blend==7u) return vec4(src.rgb*src.a,src.a);
+    vec3 bg=dest.a>0.?dest.rgb/dest.a:vec3(0.);
+    vec3 c=src.rgb;
+    if(blend==1u) c=min(vec3(1.),bg+c);
+    else if(blend==2u) c=max(vec3(0.),bg-c);
+    else if(blend==3u) c*=bg;
+    else if(blend==4u) c=1.-(1.-c)*(1.-bg);
+    else if(blend==5u) c=mix(2.*bg*c,1.-2.*(1.-bg)*(1.-c),step(vec3(.5),bg));
+    else if(blend==6u) c=abs(bg-c);
+    c=mix(src.rgb,c,dest.a);
+    return vec4(c*src.a,src.a)+dest*(1.-src.a);
+}
+void shadeTile(ivec2 p,uint base) {
+    if(outside(p)) return;
+    int i=indexOf(p);
+    vec4 below=unpackUnorm4x8(pixels[i]);
+    int j=i+pc.size.x*pc.size.y;
+    vec4 above=vec4(0.);
+    if(pc.water>0) above=unpackUnorm4x8(pixels[j]);
+#include "raster.inc"
+    pixels[i]=packUnorm4x8(below);
+    if(pc.water>0) pixels[j]=packUnorm4x8(above);
+}
+void main() {
+    uint tile=words[4u+gl_WorkGroupID.x];
+    uvec2 origin=uvec2(tile%fx.batch.z,tile/fx.batch.z)*fx.batch.y;
+    uint base=binOffset(tile);
+    for(uint y=gl_LocalInvocationID.y;y<fx.batch.y;y+=8u)
+        for(uint x=gl_LocalInvocationID.x;x<fx.batch.y;x+=8u)
+            shadeTile(ivec2(origin+uvec2(x,y)),base);
+}

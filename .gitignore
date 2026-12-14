@@ -1,0 +1,8 @@
+/build*/
+/out/
+/dist/
+/captures/
+*.user
+.vs/
+.cache/
+compile_commands.json

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Pixelux | エフェクト図鑑</title>
+<link rel="icon" href="data:image/png;base64,{{ICON}}">
+<style>
+:root{font:16px/1.55 "Segoe UI","Yu Gothic UI",Meiryo,sans-serif;color:#edf3fb;background:#0c1019;
+--mint:#67e7ca;--gold:#ffcb74;--soft:#b2c1d4;--muted:#8fa1b9;--line:#293342;--focus:#173838;--chip:#1c2534}
+*{box-sizing:border-box}
+body{margin:0}
+button,input,select,a{font:inherit;color:inherit}
+button,select,a{cursor:pointer}
+button,select,.search,a{border-radius:8px;border:1px solid var(--line);background:var(--chip);padding:8px 13px}
+button:hover,a:hover,select:hover{background:#253447;color:white}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+button[aria-pressed=true],button[aria-current=true]{background:var(--focus);border-color:#276258;color:var(--mint)}
+button:disabled{opacity:.4;cursor:default}
+a{text-decoration:none}
+[hidden]{display:none!important}
+h1,p{margin:0}
+.mono,code,kbd,.brand small,.meta,.id{font-family:Consolas,ui-monospace,monospace}
+.star{color:var(--gold)}
+main{display:grid;grid-template-columns:clamp(312px,26vw,405px) 1fr;max-width:1920px;margin:auto}
+aside{height:100dvh;background:#121824;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:20px;gap:15px;position:sticky;top:0}
+.brand{display:flex;align-items:center;font-size:1.9rem;font-weight:700;gap:13px;letter-spacing:-.04em}
+.brand img{width:54px;image-rendering:pixelated}
+.brand small{font-size:14px;letter-spacing:.065em;color:var(--mint);border-left:1px solid #456374;padding-left:15px;margin-left:3px}
+.search{border-color:#303d51;background:#0c1019;width:100%;padding:10px 14px}
+.search::placeholder{color:var(--muted)}
+.tabs{display:flex;background:#0c1019;border-radius:9px;border:1px solid var(--line);padding:3px;gap:4px}
+.tabs button{flex:1;white-space:nowrap;font-size:15px;background:none;border-color:transparent;border-radius:6px;font-weight:600}
+.tabs button:hover{background:#1a2a38}
+.tabs button[aria-pressed=true]{background:var(--focus);color:var(--mint)}
+#group{font-size:15px;width:100%}
+#count{color:var(--soft);display:flex;justify-content:space-between;align-items:center;font-size:.9rem}
+#clear{padding:1px 8px;font-size:14px;border-color:transparent;background:transparent;color:var(--mint)}
+#list{list-style:none;padding:0 6px 0 0;margin:0 -6px;overflow:auto;flex:1;scrollbar-width:thin;scrollbar-color:#455567 transparent}
+#list button{display:grid;align-items:center;grid-template-columns:3ch 1fr 18px;text-align:left;gap:13px;width:100%;border-color:transparent;background:none;padding:10px 9px;color:#c2cddd}
+#list button:hover{background:#1c293b}
+#list button[aria-current=true]{background:var(--focus);box-shadow:inset 3px 0 var(--mint);font-weight:600;color:white}
+#list .id{color:var(--muted);font-size:.95rem}
+#list [aria-current=true] .id{color:var(--mint)}
+#list .star{text-align:center;font-size:.88rem}
+#nothing{color:var(--soft);padding:8px}
+section{align-self:center;padding:clamp(21px,3vw,54px);max-width:1280px;width:100%;margin:auto;min-width:0}
+#meta{display:flex;flex-wrap:wrap;align-items:center;gap:12px;color:var(--soft);font-size:1rem}
+#num{color:var(--mint);font-size:1.15rem}
+#groupName{padding-left:15px;border-left:1px solid var(--line)}
+#title{font-size:clamp(29px,3vw,48px);line-height:1.15;letter-spacing:-.03em;margin:.25em 0}
+#tip{color:var(--soft);font-size:clamp(15px,1.14vw,19px);min-height:1.6em}
+.tools,.after,.download,.pager{display:flex;align-items:center;gap:10px}
+.tools,.after{justify-content:space-between;flex-wrap:wrap;margin-top:20px}
+.pager button{padding:5px 16px;font-size:20px}
+#stage{position:relative;aspect-ratio:16/9;overflow:hidden;margin-top:14px;background:#0a0c14;box-shadow:0 0 0 1px var(--line);isolation:isolate;--cut:45%;user-select:none}
+#stage img,#stage canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;pointer-events:none}
+#stage[data-mode=split] #before{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#stage[data-mode=on] #before,#stage:not([data-mode=diff]) #difference,#stage:not([data-mode=split]) .slider{display:none}
+#stage[data-mode=diff] img{display:none}
+#drag{appearance:none;cursor:ew-resize;position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;touch-action:pan-y}
+#stage:has(input:focus-visible){outline:2px solid var(--mint)}
+#bar{position:absolute;left:var(--cut);height:100%;width:2px;top:0;transform:translateX(-1px);background:white;box-shadow:0 0 3px #0007}
+#bar:after{content:"‹  ›";white-space:pre;display:grid;place-items:center;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:38px;height:38px;line-height:1;background:#fff;color:#18212d;border-radius:50%;font-size:22px;font-weight:700;box-shadow:0 2px 9px #0c101966}
+.badge{position:absolute;top:13px;padding:4px 11px;border:1px solid #ffffff38;background:#0d1420d9;border-radius:6px;font:600 15px Consolas,monospace;letter-spacing:.02em}
+#left{left:13px}
+#right{right:13px;color:var(--mint)}
+#stage[data-mode=on] #left,#stage[data-mode=off] #right,#stage[data-mode=diff] .badge{display:none}
+code{color:var(--mint);font-size:1rem;overflow-wrap:anywhere}
+.download a{color:var(--soft);font-size:14px}
+.meta{color:var(--muted);font-size:14px}
+footer{display:flex;justify-content:space-between;gap:13px 25px;flex-wrap:wrap;border-top:1px solid var(--line);margin-top:21px;padding-top:16px;color:var(--soft);font-size:14px}
+kbd{background:var(--chip);border-radius:5px;padding:4px 7px;font-size:14px;color:#e4eefa;margin-right:4px}
+#mobile{display:none}
+@media(min-width:1000px) and (max-height:850px){
+section{max-width:calc(177.78dvh - 385px);min-width:min(100%,730px);padding:15px 24px}
+.tools,.after{margin-top:11px}footer{margin-top:14px;padding-top:12px}
+#title{font-size:36px}aside{gap:11px}
+}
+@media(max-width:900px){
+main{display:flex;flex-direction:column}
+aside{position:static;width:100%;height:auto;border-bottom:1px solid var(--line);border-right:0;gap:9px;padding:14px 20px}
+.brand img{width:43px}.brand{font-size:1.55rem}
+#mobile{display:block;margin-left:auto;font-size:14px;padding:6px 12px;letter-spacing:normal}
+aside:not(.expanded)>:not(.brand){display:none}
+#list{max-height:34dvh;flex:none}
+section{padding:21px}
+#title{font-size:32px}
+}
+@media(max-width:573px){
+#meta{font-size:14px;gap:8px}#title{font-size:28px}
+.brand small{display:none}.tools{gap:11px}.tools .tabs{width:100%;order:3}
+.tabs button{padding:7px 6px;font-size:14px}.pager{gap:8px}
+section{padding:15px}.after{margin-top:14px}code{font-size:15px}
+#tip{min-height:3em}
+#bar:after{width:28px;height:28px;font-size:17px}
+.badge{font-size:12px;padding:3px 7px;top:8px}
+}
+</style>
+</head>
+<body>
+<main>
+<aside id="sidebar">
+ <div class="brand"><img alt="" src="data:image/png;base64,{{ICON}}">Pixelux <small>EFFECT ATLAS</small>
+ <button id="mobile" aria-expanded="false" aria-controls="list">一覧・検索</button></div>
+ <input class="search" id="search" type="search" placeholder="名前・番号・API で検索" aria-label="エフェクトを検索" autocomplete="off">
+ <div class="tabs" role="group" aria-label="優先度">
+  <button id="all" aria-pressed="true">すべて　154</button><button id="stars" aria-pressed="false"><span class="star">★</span> 優先　19</button>
+ </div>
+ <select id="group" aria-label="カテゴリ"><option value="">全カテゴリ</option></select>
+ <div id="count"><span id="matches" role="status"></span><button id="clear">絞り込みを解除</button></div>
+ <ul id="list" aria-label="項目一覧"></ul>
+ <p id="nothing" hidden>該当する項目はありません。検索語を短くするか、絞り込みを解除してください。</p>
+</aside>
+<section aria-label="比較ビュー">
+ <div id="meta"><b id="num" class="mono"></b><span id="groupName"></span><span aria-hidden="true">›</span><b id="jp"></b><span id="priority" class="star">★</span></div>
+ <h1 id="title" aria-live="polite"></h1>
+ <p id="tip"></p>
+ <div class="tools">
+  <div class="pager"><button id="prev" aria-label="前の項目">←</button><button id="next" aria-label="次の項目">→</button></div>
+  <div class="tabs" role="group" aria-label="比較方法">
+   <button data-show="off">OFF</button><button data-show="split">左右比較</button><button data-show="on">ON</button><button data-show="diff">差分 ×4</button>
+  </div>
+  <span class="meta" id="size"></span>
+ </div>
+ <div id="stage" data-mode="split">
+  <img id="after" alt="オン"><img id="before" alt="オフ">
+  <canvas id="difference" role="img" aria-label="RGB各成分の差を4倍に強調した画像"></canvas>
+  <span id="left" class="badge">OFF</span><span id="right" class="badge">ON</span>
+  <div id="bar" class="slider" aria-hidden="true"></div>
+  <input id="drag" class="slider" type="range" min="0" max="1000" value="450" aria-label="比較の境界を移動">
+ </div>
+ <div class="after">
+  <code id="api"></code>
+  <span class="meta" id="changed"></span>
+  <div class="download"><a id="saveOff" download>OFF 画像 ↓</a><a id="saveOn" download>ON 画像 ↓</a></div>
+ </div>
+ <footer>
+  <span><kbd>←</kbd><kbd>→</kbd> 移動　 <kbd>Space</kbd> 切替　 <kbd>C</kbd> 比較　 <kbd>F</kbd> ★優先</span>
+  <span>Vulkan の実測静止画　時刻 0.86 秒</span>
+ </footer>
+</section>
+</main>
+<script>
+"use strict";
+const data={{CATALOGUE}};
+const images={{PICTURES}};
+const $=id=>document.getElementById(id);
+const pad=id=>String(id).padStart(3,'0');
+const uri=index=>'data:image/png;base64,'+images[index];
+const normalize=s=>s.normalize('NFKC').toLowerCase();
+let current=Number(location.hash.slice(1)) || 45;
+if(!data.entries.some(x=>x.id===current)) current=45;
+let visible=data.entries,priority=false,mode='split',drawn=-1;
+const stages=Array.from(document.querySelectorAll('[data-show]'));
+const buttons=new Map();
+const keywords=new Map();
+for(const [n,name] of data.groups.entries()) {
+ const option=document.createElement('option');
+ option.textContent=name;
+ option.value=String(n);
+ $('group').appendChild(option);
+}
+for(const item of data.entries) {
+ const row=document.createElement('li');
+ const button=document.createElement('button');
+ button.title=item.name;
+ const index=document.createElement('span');
+ index.className='id';index.textContent=pad(item.id);
+ const label=document.createElement('span');
+ label.textContent=item.jp;
+ const star=document.createElement('span');
+ star.className='star';star.textContent=item.star?'★':'';
+ button.append(index,label,star);
+ button.addEventListener('click',()=>{show(item.id);expand(false);});
+ row.appendChild(button);
+ $('list').appendChild(row);
+ buttons.set(item.id,button);
+ keywords.set(item.id,normalize([item.jp,item.name,item.api,item.tip,data.groups[item.group]].join(' ')));
+}
+function expand(isOpen){
+ $('sidebar').classList.toggle('expanded',isOpen);
+ $('mobile').setAttribute('aria-expanded',String(isOpen));
+ $('mobile').textContent=isOpen?'閉じる':'一覧・検索';
+ if(isOpen) center();
+}
+function center(){
+ const list=$('list'),button=buttons.get(current);
+ if(!button || button.parentElement.hidden || !list.clientHeight) return;
+ const b=button.getBoundingClientRect(),a=list.getBoundingClientRect();
+ if(b.top<a.top || b.bottom>a.bottom) list.scrollTop+=b.top-a.top-(list.clientHeight-b.height)/2;
+}
+function filter(){
+ const query=normalize($('search').value.trim());
+ const group=$('group').value;
+ const numeric=/^\d+$/.test(query);
+ visible=data.entries.filter(item=>{
+   const match=numeric?item.id===Number(query):query.split(/\s+/).every(q=>keywords.get(item.id).includes(q));
+   const ok=(!priority || item.star) && (group==='' || Number(group)===item.group) && match;
+   buttons.get(item.id).parentElement.hidden=!ok;
+   return ok;
+ });
+ $('matches').textContent=visible.length+' 件';
+ $('nothing').hidden=visible.length>0;
+ $('prev').disabled=$('next').disabled=visible.length<2;
+ $('stars').setAttribute('aria-pressed',String(priority));
+ $('all').setAttribute('aria-pressed',String(!priority));
+ if(visible.length && !visible.some(v=>v.id===current)) show(visible[0].id);
+ else center();
+}
+function restore(){
+ $('group').value='';
+ $('search').value='';
+ priority=false;
+ filter();
+}
+function show(id){
+ if(!buttons.has(id))return;
+ buttons.get(current).removeAttribute('aria-current');
+ current=id;
+ const item=data.entries[id-1];
+ buttons.get(id).setAttribute('aria-current','true');
+ $('num').textContent=pad(id)+' / '+data.entries.length;
+ $('title').textContent=item.name;
+ $('groupName').textContent=data.groups[item.group];
+ $('jp').textContent=item.jp;
+ $('tip').textContent=item.tip;
+ $('priority').hidden=!item.star;
+ $('api').textContent=item.api;
+ $('size').textContent=item.width+' × '+item.height+' px';
+ $('changed').textContent='変化した画素 '+item.changed.toLocaleString('ja-JP');
+ $('changed').title='RGB のうち1成分以上が 3 / 255 以上変化した画素数';
+ document.title=pad(id)+' '+item.name+' | Pixelux';
+ $('before').alt=item.jp+' オフ';
+ $('after').alt=item.jp+' オン';
+ $('saveOff').href=$('before').src=uri(item.off);
+ $('saveOn').href=$('after').src=uri(item.on);
+ $('saveOff').download='Pixelux-'+pad(id)+'-off.png';
+ $('saveOn').download='Pixelux-'+pad(id)+'-on.png';
+ drawn=-1;
+ $('difference').width=item.width;
+ $('difference').height=item.height;
+ if(location.hash!=='#'+pad(id)){
+   try{history.replaceState(null,'','#'+pad(id));}catch(_){location.hash=pad(id);}
+ }
+ center();
+ refreshDifference();
+}
+function move(dir){
+ if(!visible.length)return;
+ const pos=visible.findIndex(v=>v.id===current);
+ show(visible[(pos+dir+visible.length)%visible.length].id);
+}
+function refreshDifference(){
+ const a=$('before'),b=$('after');
+ if(mode!=='diff' || drawn===current || !a.complete || !b.complete || !a.naturalWidth || !b.naturalWidth)return;
+ const canvas=$('difference'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+ const w=canvas.width,h=canvas.height;
+ ctx.drawImage(a,0,0);
+ const off=ctx.getImageData(0,0,w,h);
+ ctx.drawImage(b,0,0);
+ const output=ctx.getImageData(0,0,w,h);
+ for(let i=0;i<off.data.length;i+=4)for(let k=0;k<3;k++)
+   output.data[i+k]=Math.abs(output.data[i+k]-off.data[i+k])*4;
+ ctx.putImageData(output,0,0);
+ drawn=current;
+}
+function choose(next){
+ mode=next;
+ $('stage').dataset.mode=mode;
+ for(const b of stages)b.setAttribute('aria-pressed',String(mode===b.dataset.show));
+ refreshDifference();
+}
+for(const b of stages)b.addEventListener('click',()=>choose(b.dataset.show));
+$('before').onload=$('after').onload=refreshDifference;
+$('drag').addEventListener('input',e=>{
+ const v=Number(e.target.value)/10;
+ $('stage').style.setProperty('--cut',v+'%');
+ $('drag').setAttribute('aria-valuetext','OFF '+v.toFixed(1)+'%');
+});
+$('mobile').onclick=()=>expand(!$('sidebar').classList.contains('expanded'));
+$('group').onchange=filter;
+$('search').oninput=filter;
+$('search').onkeydown=e=>{
+ if(e.key==='Enter' && visible.length){show(visible[0].id);expand(false);e.target.blur();}
+};
+$('clear').onclick=restore;
+$('all').onclick=()=>{priority=false;filter();};
+$('stars').onclick=()=>{priority=true;filter();};
+$('prev').onclick=()=>move(-1);
+$('next').onclick=()=>move(1);
+window.addEventListener('keydown',e=>{
+ if(e.ctrlKey || e.metaKey || e.altKey || e.isComposing)return;
+ if(e.key==='Escape'){expand(false);restore();$('search').blur();return;}
+ if(e.target.matches('input,select,textarea') && e.target!==$('drag'))return;
+ if(e.code==='Slash'){e.preventDefault();expand(true);$('search').focus();return;}
+ if(e.target===$('drag') && e.key.startsWith('Arrow'))return;
+ if(e.code==='ArrowLeft' || e.code==='ArrowRight')move(e.code==='ArrowRight'?1:-1);
+ else if(e.code==='KeyF'){priority=!priority;filter();}
+ else if(e.code==='KeyC')choose(mode==='split'?'on':'split');
+ else if(e.code==='Space' && e.target.tagName!=='BUTTON')choose(mode==='on'?'off':'on');
+ else return;
+ e.preventDefault();
+});
+window.addEventListener('hashchange',()=>{
+ const id=Number(location.hash.slice(1));
+ if(buttons.has(id) && id!==current){restore();show(id);}
+});
+filter();
+choose('split');
+show(current);
+</script>
+</body>
+</html>

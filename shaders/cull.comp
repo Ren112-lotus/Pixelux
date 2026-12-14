@@ -1,0 +1,43 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+#include "instances.glsl"
+layout(local_size_x=128) in;
+layout(std430,binding=0) readonly buffer Instances {Instance items[];};
+layout(std430,binding=1) buffer Bins {uint words[];};
+layout(std430,binding=3) writeonly buffer Jobs {Instance jobs[];};
+
+// The bitset is indexed by submission order. Parallel insertion cannot
+// reorder translucent sprites, even when thousands share the same tile.
+void main() {
+    uint id=gl_GlobalInvocationID.x;
+    if(id>=fx.batch.x) return;
+    Instance item=items[id];
+    mat2 m=mat2(item.basis.xy,item.basis.zw);
+    if(abs(determinant(m))<1e-10) return;
+    vec2 a=m[0]*item.rect.z,b=m[1]*item.rect.w;
+    vec2 lo=item.rect.xy+min(a,vec2(0))+min(b,vec2(0));
+    vec2 hi=item.rect.xy+max(a,vec2(0))+max(b,vec2(0));
+    lo=max(lo,vec2(0));
+    hi=min(hi,vec2(pc.size));
+    if(any(greaterThanEqual(lo,hi))) return;
+    atomicAdd(words[3],1u);
+    mat2 inv=inverse(m);
+    item.basis=vec4(inv[0],inv[1]);
+    jobs[id]=item;
+    uvec2 first=uvec2(lo)/fx.batch.y;
+    uvec2 last=(uvec2(ceil(hi))-1u)/fx.batch.y;
+    for(uint y=first.y;y<=last.y;++y) for(uint x=first.x;x<=last.x;++x) {
+        uint tile=x+fx.batch.z*y;
+        uint base=binOffset(tile);
+        uint previous=atomicOr(words[base+1u+fx.binning.y+(id>>5)],1u<<(id&31u));
+        if(previous==0u) {
+            uint top=atomicOr(words[base+1u+(id>>10)],1u<<((id>>5)&31u));
+            if(top==0u && atomicExchange(words[base],1u)==0u) {
+                // DispatchIndirect consumes the first three words.
+                uint index=atomicAdd(words[0],1u);
+                words[4u+index]=tile;
+            }
+        }
+    }
+}

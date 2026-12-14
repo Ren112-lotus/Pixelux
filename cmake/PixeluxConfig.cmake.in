@@ -1,0 +1,13 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+include("${CMAKE_CURRENT_LIST_DIR}/PixeluxTargets.cmake")
+set(Pixelux_Audio_FOUND @PIXELUX_WITH_AUDIO@)
+set(Pixelux_Physics_FOUND @PIXELUX_WITH_PHYSICS@)
+set(Pixelux_Lua_FOUND @PIXELUX_WITH_LUA@)
+foreach(component IN ITEMS Pixelux Modules Terrain Fluid Matter Nature Procedural)
+  if(TARGET Pixelux::${component})
+    set(Pixelux_${component}_FOUND TRUE)
+  endif()
+endforeach()
+check_required_components(Pixelux)

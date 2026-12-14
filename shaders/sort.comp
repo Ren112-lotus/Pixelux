@@ -1,0 +1,41 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+layout(local_size_x=64) in;
+layout(std430,binding=0) buffer HDR { vec4 color[]; };
+shared vec4 line[64];
+shared uint rank[64];
+// Bitonic network within each scanline block, keyed by contiguous bright runs.
+// Pixels below the chosen threshold stay in place.
+void main() {
+    uint lane=gl_LocalInvocationIndex;
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    bool valid=!outside(p);
+    int i=indexOf(p);
+    vec4 source=valid?color[i]:vec4(0);
+    bool bright=valid && luma(source.rgb)>fx.pixelFX.w;
+    line[lane]=source;
+    rank[lane]=bright?0u:1u;
+    barrier();
+    uint prefix=0u;
+    for(uint j=0u;j<=lane;++j) prefix+=rank[j];
+    barrier();
+    uint key=uint(clamp(luma(source.rgb)*.7,0.,1.)*16777214.);
+    rank[lane]=(prefix<<24)|(bright?key+1u:0u);
+    barrier();
+    for(uint sequence=2u;sequence<=64u;sequence*=2u) {
+        for(uint mask=sequence/2u;mask>0u;mask/=2u) {
+            uint peer=lane^mask;
+            if(peer>lane) {
+                bool up=(lane&sequence)==0u;
+                uint a=rank[lane],b=rank[peer];
+                if(up?a>b:a<b) {
+                    vec4 temp=line[lane]; line[lane]=line[peer]; line[peer]=temp;
+                    rank[lane]=b; rank[peer]=a;
+                }
+            }
+            barrier();
+        }
+    }
+    if(valid) color[i]=mix(source,line[lane],clamp(fx.pixelFX.z,0.,1.));
+}

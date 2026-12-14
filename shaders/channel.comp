@@ -1,0 +1,11 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "post.inc"
+// Example game-provided post effect. Rotate the channels, then scale by
+// parameters supplied from C++. Compiled separately from the built-ins.
+void main() {
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    if(!inBounds(pixel)) return;
+    int i=offsetOf(pixel);
+    outputColor[i]=vec4(inputA[i].gbr*post.param[0].rgb,1.);
+}

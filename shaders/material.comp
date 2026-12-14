@@ -1,0 +1,47 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+#include "instances.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Jobs {Instance jobs[];};
+layout(std430,binding=1) readonly buffer Bins {uint words[];};
+layout(std430,binding=2) readonly buffer Atlas {uint texels[];};
+layout(std430,binding=3) buffer Destination {uvec4 pixels[];};
+#define MATERIALS
+
+uvec4 combine(uvec4 old,uvec4 m,mat2 inv,float a) {
+    vec3 n=normalOf(m);
+    // Inverse transpose for nonuniform scale, rotation, reflection and
+    // shear. Remove uniform camera zoom so it cannot flatten a normal map.
+    n.xy=transpose(inv)*n.xy*inversesqrt(max(abs(determinant(inv)),1.e-24));
+    n=normalize(mix(normalOf(old),normalize(n),a)+vec3(0.,0.,1.e-7));
+    uvec2 xy=uvec2(clamp(round(n.xy*127.)+128.,1.,255.));
+    uint props=packUnorm4x8(mix(unpackUnorm4x8(old.x),unpackUnorm4x8(m.x),a));
+    m.x=(props&0xffff0000u)|xy.x|(xy.y<<8);
+    if(a<1.) {
+        // Emission and occlusion are stored as straight color + magnitude.
+        // Blend the weighted energy, then encode the new magnitude once.
+        for(int k=1;k<=2;++k) {
+            vec4 b=unpackUnorm4x8(old[k]),t=unpackUnorm4x8(m[k]);
+            float strength=mix(b.a,t.a,a);
+            vec3 rgb=mix(b.rgb*b.a,t.rgb*t.a,a)/max(strength,1.e-7);
+            m[k]=packUnorm4x8(vec4(rgb,strength));
+        }
+        uint mask=(a>=.5?m.w:old.w)&0xffff0000u;
+        m.w=mask|uint(round(mix(depthOf(old),depthOf(m),a)*65535.));
+    }
+    return m;
+}
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(outside(p)) return;
+    int i=indexOf(p);
+    uvec4 surface=uvec4(0x8080u,0u,0u,0xffff8000u);
+    if(fx.binning.z!=0u) surface=pixels[i];
+    uvec2 tile=uvec2(p)/fx.batch.y;
+    uint base=binOffset(tile.x+tile.y*fx.batch.z);
+    if(words[base]!=0u) {
+#include "raster.inc"
+    }
+    pixels[i]=surface;
+}

@@ -1,0 +1,107 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Input { vec4 src[]; };
+layout(std430,binding=1) readonly buffer Material { uvec4 surface[]; };
+layout(std430,binding=3) writeonly buffer HDR { vec4 outputColor[]; };
+vec3 sampleAt(vec2 p) { return src[indexOf(ivec2(round(p)))].rgb; }
+vec3 highlight(vec2 p) {
+    vec3 s=sampleAt(p);
+    float threshold=fx.lens.x;
+    return s*smoothstep(threshold,threshold+.35,peak(s));
+}
+vec3 glow(vec2 p,float radius) {
+    float stepSize=fx.lens.z;
+    p=floor(p/stepSize)*stepSize+floor(stepSize*.5);
+    vec3 sum=vec3(0);
+    const vec2 dirs[]=vec2[](vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1),
+        vec2(.707,.707),vec2(.707,-.707),vec2(-.707,.707),vec2(-.707,-.707));
+    for(int k=0;k<8;k++) {
+        vec2 dir=dirs[k]*radius;
+        sum+=highlight(p+dir*1.3)*.48+highlight(p+dir*3.4)*.32+highlight(p+dir*6.7)*.20;
+    }
+    return sum*.125;
+}
+vec3 blurDisc(vec2 p,float spread,float bias) {
+    vec3 c=vec3(0);
+    float weights=0.;
+    for(int j=0;j<32;++j) {
+        float angle=j*2.39996;
+        float radius=sqrt((j+.5)/32.);
+        vec3 s=sampleAt(p+vec2(cos(angle),sin(angle))*radius*spread);
+        float w=mix(exp(-radius*radius*2.),1.,bias)*(1.+bias*peak(s)*peak(s)*5.);
+        c+=s*w;
+        weights+=w;
+    }
+    return c/max(.001,weights);
+}
+vec3 smear(vec2 p,vec2 velocity,float centered) {
+    vec3 s=vec3(0);
+    for(int j=0;j<=16;++j) s+=sampleAt(p+velocity*(j/16.-centered));
+    return s/17.;
+}
+float dirt(vec2 uv) {
+    float sum=0.;
+    for(int j=0;j<3;++j) {
+        vec2 q=uv*vec2(31,18)*(1.+j*1.84);
+        vec2 cell=floor(q);
+        vec2 center=vec2(hash21(cell),hash21(cell+17.1))*.64+.18;
+        float d=length(fract(q)-center);
+        float mask=1.-smoothstep(.07,.17,d);
+        sum+=mask*step(.53,hash21(cell+3.42));
+    }
+    return sum+.34*smoothNoise(uv*8.);
+}
+vec3 lensGhosts(vec2 uv) {
+    vec2 aspect=vec2(float(pc.size.x)/pc.size.y,1);
+    vec2 axis=fx.optics.xy-.5;
+    vec3 source=sampleAt(fx.optics.xy*pc.size);
+    vec3 ghost=vec3(0);
+    for(int k=0;k<6;++k) {
+        float t=float(k);
+        float d=length((uv-(.5+axis*(.52-t*.44)))*aspect);
+        float r=.022+fract(t*.71+.14)*.076;
+        vec3 tint=mix(vec3(1,.51,.23),vec3(.24,.86,1),fract(.83*t));
+        float ring=exp(-abs(d-r)*490.);
+        ghost+=tint*(.21*(1.-smoothstep(0.,r,d))+.17*ring);
+    }
+    float d=length((uv-fx.optics.xy)*aspect);
+    return (ghost+vec3(1.,.61,.32)*.24*exp(-d*8.))*source;
+}
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(outside(p)) return;
+    int i=indexOf(p);
+    vec2 uv=screenUV(p),xy=vec2(p);
+    vec3 c=src[i].rgb;
+    float scale=unitScale();
+    float depth=fx.scene.x!=0u?depthOf(surface[i]):1.-uv.y;
+    float coc=abs(depth-fx.focus.y);
+    float defocus=fx.focus.x*coc*16.+fx.focus.w*smoothstep(.08,.55,abs(uv.y-fx.focus.y))*12.;
+    float blurAmount=scale*(defocus+fx.focus.z*mix(4.,11.,coc));
+    if(blurAmount>.4) c=blurDisc(xy,blurAmount,clamp(fx.focus.z,0.,1.));
+    if(fx.blur.x>0.) c=mix(c,smear(xy,-fx.vectors.xy*scale,0.),fx.blur.x);
+    if(fx.blur.y>0.) c=mix(c,smear(xy,(fx.optics.xy-uv)*pc.size*.16,0.),fx.blur.y);
+    if(fx.blur.w>0.) c=mix(c,smear(xy,safeNormal(fx.vectors.zw)*23.*scale,.5),fx.blur.w);
+    if(pc.bloom>0. || fx.lens.w>0. || fx.flare.y>0.) {
+        vec3 halo=glow(xy,max(.67,scale)*fx.lens.y);
+        c+=max(vec3(0.),1.-min(c,vec3(1)))*halo*pc.bloom;
+        if(fx.lens.w>0.) {
+            vec3 outer=glow(xy,max(.67,scale)*fx.lens.y*1.89);
+            float aureole=max(0.,luma(halo*.58+outer*.42)-luma(c)*.29);
+            c+=vec3(1.,.23,.063)*aureole*fx.lens.w;
+        }
+        if(fx.flare.y>0.) c+=(.14+halo)*fx.flare.y*dirt(uv)*vec3(.87,.72,.59);
+    }
+    if(fx.flare.x>0.) c+=lensGhosts(uv)*fx.flare.x;
+    if(fx.flare.z>0.) {
+        vec3 streak=vec3(0.);
+        for(int j=1;j<=28;++j) {
+            vec2 offset=vec2(j*scale*2.78,0.);
+            streak+=(highlight(xy-offset)+highlight(xy+offset))*(1.-j/29.);
+        }
+        c+=streak*vec3(.38,.72,1.23)*fx.flare.z/23.;
+    }
+    outputColor[i]=vec4(c,1.);
+}

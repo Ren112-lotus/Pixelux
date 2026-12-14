@@ -1,0 +1,90 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "shared.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Scene { vec4 hdr[]; };
+layout(std430,binding=1) readonly buffer Coarse { vec4 previous[]; };
+layout(std430,binding=2) readonly buffer Field { uint data[]; };
+layout(std430,binding=3) writeonly buffer Fine { vec4 outputColor[]; };
+
+// Directions occupy separate planes. Each parent covers one quarter of a
+// child's angular interval, at twice the probe pitch and four times the range.
+ivec2 grid(int pitch) {return (pc.size+pitch-1)/pitch;}
+vec4 sampleCoarse(vec2 origin,int pitch,int sector) {
+    ivec2 count=grid(pitch);
+    vec2 uv=clamp(origin/float(pitch)-.5,vec2(0.),vec2(count-1));
+    ivec2 p=ivec2(uv),q=min(p+1,count-1);
+    vec2 f=fract(uv);
+    int row=sector*count.y;
+    int a=(row+p.y)*count.x,b=(row+q.y)*count.x;
+    return mix(mix(previous[a+p.x],previous[a+q.x],f.x),
+               mix(previous[b+p.x],previous[b+q.x],f.x),f.y);
+}
+// RGB is incoming radiance, A is the transmittance to the next interval.
+// A single continuous pane attenuates once, even for subpixel marching steps.
+vec4 integrate(vec2 origin,vec2 direction,float start,float end) {
+    vec4 r=vec4(0.,0.,0.,1.);
+    bool pane=false;
+    float t=start;
+    for(int j=0;j<128 && t<end;++j) {
+        ivec2 p=ivec2(floor(origin+direction*t));
+        if(outside(p)) return vec4(r.rgb+r.a*fx.skyRadiance.rgb,0.);
+        int i=indexOf(p);
+        float d=uintBitsToFloat(data[fx.distanceField.x+uint(i)]);
+        if(d<0.) {
+            uint flags=data[fx.distanceField.x+uint(pc.size.x*pc.size.y+i)];
+            bool emits=(flags>>8)!=0u;
+            float a=emits?1.:float(flags&255u)/255.;
+            if(!pane || emits) {
+                float gain=exp(-t/fx.radiance.z)*(emits?1.:fx.radiance.w);
+                r.rgb+=r.a*a*hdr[i].rgb*gain;
+                r.a*=1.-a;
+                if(r.a<.001) return vec4(r.rgb,0.);
+            }
+            pane=true;
+        } else pane=false;
+        t+=max(.75,d-1.42);
+    }
+    return r;
+}
+void main() {
+    ivec2 id=ivec2(gl_GlobalInvocationID.xy);
+    int base=int(fx.distanceField.w);
+    if(pc.pass<0) {
+        if(outside(id)) return;
+        int i=indexOf(id);
+        vec3 incoming=vec3(0.);
+        for(int k=0;k<4;++k) incoming+=sampleCoarse(vec2(id)+.5,base,k).rgb;
+        vec3 indirect=incoming*(.25*fx.radiance.x);
+        vec3 color=hdr[i].rgb;
+        if(fx.skyRadiance.w>0.) color=indirect;
+        else if((data[fx.distanceField.x+uint(pc.size.x*pc.size.y+i)]>>8)==0u)
+            color+=indirect*(.35+.65*min(color,vec3(1.)));
+        outputColor[i]=vec4(color,1.);
+        return;
+    }
+    int level=pc.pass;
+    int pitch=base<<level;
+    int scale=1<<(2*level);
+    int sectors=4*scale;
+    ivec2 count=grid(pitch);
+    if(id.x>=count.x || id.y>=count.y*sectors) return;
+    int sector=id.y/count.y;
+    ivec2 cell=ivec2(id.x,id.y%count.y);
+    vec2 origin=min((vec2(cell)+.5)*float(pitch),vec2(pc.size)-.5);
+    float start=fx.radiance.y*float(scale-1)/3.;
+    float end=start+fx.radiance.y*float(scale);
+    vec4 total=vec4(0.);
+    for(int j=0;j<4;++j) {
+        int k=4*sector+j;
+        float angle=(float(k)+.5)*6.28318530718/float(4*sectors);
+        vec4 r=integrate(origin,vec2(cos(angle),sin(angle)),start,end);
+        if(r.a>0.) {
+            vec4 parent=vec4(fx.skyRadiance.rgb,1.);
+            if(level+1<int(fx.distanceField.z)) parent=sampleCoarse(origin,2*pitch,k);
+            r=vec4(r.rgb+r.a*parent.rgb,r.a*parent.a);
+        }
+        total+=r;
+    }
+    outputColor[id.y*count.x+id.x]=.25*total;
+}
