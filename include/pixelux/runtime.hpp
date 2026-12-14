@@ -9,6 +9,8 @@
 #include <pixelux/timeline.hpp>
 #include <pixelux/ui.hpp>
 #include <pixelux/ai.hpp>
+#include <pixelux/content.hpp>
+#include <pixelux/debug.hpp>
 #ifdef PIXELUX_WITH_AUDIO
 #include <pixelux/audio.hpp>
 #endif

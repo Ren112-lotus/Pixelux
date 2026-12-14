@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(UsingPixelux LANGUAGES CXX)
-find_package(Pixelux 7 CONFIG REQUIRED)
+find_package(Pixelux 8 CONFIG REQUIRED)
 set(examples "${CMAKE_CURRENT_SOURCE_DIR}")
 if(NOT EXISTS "${examples}/runtime.cpp")
   set(examples "${CMAKE_CURRENT_SOURCE_DIR}/../../examples")

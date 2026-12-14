@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Pixelux VERSION 7.0.0 LANGUAGES C CXX)
+project(Pixelux VERSION 8.0.0 LANGUAGES C CXX)
 
 include(FetchContent)
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
@@ -113,7 +113,7 @@ add_library(pixelux STATIC
   src/ecs.cpp src/assets.cpp src/scene.cpp src/data.cpp src/input.cpp
   src/animation.cpp src/timeline.cpp src/tiles.cpp src/maps.cpp src/stream.cpp
   src/text.cpp src/rich_text.cpp src/ui.cpp src/ui_design.cpp src/ui_edit.cpp src/ui_widgets.cpp
-  src/ui_host.cpp src/ai.cpp)
+  src/ui_host.cpp src/ai.cpp src/content.cpp src/saves.cpp src/debug.cpp)
 add_library(Pixelux::Pixelux ALIAS pixelux)
 target_compile_features(pixelux PUBLIC cxx_std_20)
 include(GNUInstallDirs)
@@ -274,7 +274,7 @@ if(PROJECT_IS_TOP_LEVEL)
       add_test(NAME ${suite} COMMAND px_${suite}_test)
       set_tests_properties(${suite} PROPERTIES TIMEOUT 120)
     endfunction()
-    foreach(suite IN ITEMS runtime animation tiles stream ui ui_design ui_controls ai)
+    foreach(suite IN ITEMS runtime animation tiles stream ui ui_design ui_controls ai content debug)
       px_check(${suite} Pixelux::Pixelux)
     endforeach()
     if(PIXELUX_WITH_PHYSICS)

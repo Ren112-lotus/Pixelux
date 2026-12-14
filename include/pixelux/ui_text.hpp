@@ -51,11 +51,13 @@ private:
 class Font {
     struct Impl;
     std::shared_ptr<Impl> p_;
+    std::vector<std::shared_ptr<Impl>> fallback_;
 public:
     // Trusted TTF/OTF/TTC assets only. The glyph cache belongs to the rendering thread.
     explicit Font(const std::filesystem::path& path,int face=0);
     static Font system(); // tries Japanese then Latin fonts, throws if unavailable
     bool supports(char32_t codepoint) const;
+    void fallback(const Font& face);
     TextMetrics measure(std::string_view text,TextStyle style={}) const;
     // Top-left pixel of the layout box. A zero clip extent means the entire canvas.
     TextMetrics draw(Canvas&,Point top,std::string_view text,TextStyle style={},Rect clip={}) const;

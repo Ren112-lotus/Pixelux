@@ -45,6 +45,7 @@ struct Letter {
     const Sprite* icon=nullptr;
     Size size{};
     Color color=0;
+    size_t face=0;
 };
 struct Typeset {
     TextMetrics metrics;
@@ -78,7 +79,8 @@ struct Font::Impl {
         }
         return g;
     }
-    Typeset layout(std::string_view text,TextStyle style,const RichText* rich=nullptr) const {
+    using Faces=std::span<const std::shared_ptr<Impl>>;
+    Typeset layout(Faces faces,std::string_view text,TextStyle style,const RichText* rich=nullptr) const {
         validate(style);
         Typeset result;
         auto& letters=result.letters;
@@ -108,6 +110,13 @@ struct Font::Impl {
             if(ch=='\n') {finish();return;}
             if(ch=='\t') ch=' ';
             auto icon=run?run->icon.get():nullptr;
+            size_t face=0;
+            if(!icon && !faces.empty() && !stbtt_FindGlyphIndex(&info,int(ch))) {
+                for(size_t i=0;i<faces.size();++i)
+                    if(stbtt_FindGlyphIndex(&faces[i]->info,int(ch))) {face=i+1;break;}
+            }
+            auto* font=face?faces[face-1].get():this;
+            float height=face?stbtt_ScaleForPixelHeight(&font->info,float(style.size)):scale;
             Size size{};
             float width=0;
             if(icon) {
@@ -118,17 +127,18 @@ struct Font::Impl {
                 width=float(size.w);
             } else {
                 int advance;
-                stbtt_GetCodepointHMetrics(&info,int(ch),&advance,nullptr);
-                width=scale*advance;
+                stbtt_GetCodepointHMetrics(&font->info,int(ch),&advance,nullptr);
+                width=height*advance;
             }
             float kern=letters.size()>first?float(style.spacing):0.f;
-            if(prev && !icon) kern+=scale*stbtt_GetCodepointKernAdvance(&info,int(prev),int(ch));
+            if(prev && !icon && letters.back().face==face)
+                kern+=height*stbtt_GetCodepointKernAdvance(&font->info,int(prev),int(ch));
             if(style.wrap && pen>0 && pen+kern+width>style.wrap+.001f) {
                 finish();kern=0;
             }
             pen+=kern;
             lineHeight=std::max(lineHeight,size.h);
-            letters.push_back({ch,int(std::round(pen)),icon?0:int(std::round(ascent*scale)),run,icon,size});
+            letters.push_back({ch,int(std::round(pen)),icon?0:int(std::round(font->ascent*height)),run,icon,size,0,face});
             pen+=width;
             prev=icon?0:ch;
         };
@@ -144,7 +154,7 @@ struct Font::Impl {
         metrics.characters=letters.size();
         return result;
     }
-    TextMetrics render(Canvas&,Point,Typeset,TextStyle,Rect,const RichText*,float);
+    TextMetrics render(Faces,Canvas&,Point,Typeset,TextStyle,Rect,const RichText*,float);
 };
 Font::Font(const std::filesystem::path& file,int face):p_(std::make_shared<Impl>()) {
     std::ifstream in(file,std::ios::binary|std::ios::ate);
@@ -173,32 +183,43 @@ Font Font::system() {
     for(auto& path:paths) if(std::filesystem::exists(path)) return Font(path);
     throw std::runtime_error("Provide a TTF, OTF or TTC font");
 }
-bool Font::supports(char32_t code) const {return stbtt_FindGlyphIndex(&p_->info,int(code))!=0;}
-TextMetrics Font::measure(std::string_view text,TextStyle style) const {return p_->layout(text,style).metrics;}
-void Font::clearCache() {p_->cache.clear();p_->bitmapBytes=0;}
+void Font::fallback(const Font& face) {
+    if(p_!=face.p_ && std::find(fallback_.begin(),fallback_.end(),face.p_)==fallback_.end())
+        fallback_.push_back(face.p_);
+}
+bool Font::supports(char32_t code) const {
+    if(stbtt_FindGlyphIndex(&p_->info,int(code))) return true;
+    for(auto& f:fallback_) if(stbtt_FindGlyphIndex(&f->info,int(code))) return true;
+    return false;
+}
+TextMetrics Font::measure(std::string_view text,TextStyle style) const {return p_->layout(fallback_,text,style).metrics;}
+void Font::clearCache() {
+    p_->cache.clear();p_->bitmapBytes=0;
+    for(auto& f:fallback_) {f->cache.clear();f->bitmapBytes=0;}
+}
 TextMetrics Font::draw(Canvas& c,Point p,std::string_view text,TextStyle style,Rect clip) const {
-    return p_->render(c,p,p_->layout(text,style),style,clip,nullptr,0);
+    return p_->render(fallback_,c,p,p_->layout(fallback_,text,style),style,clip,nullptr,0);
 }
 TextMetrics Font::measureRich(const RichText& text,TextStyle style) const {
-    return p_->layout({},style,&text).metrics;
+    return p_->layout(fallback_,{},style,&text).metrics;
 }
 TextMetrics Font::drawRich(Canvas& c,Point p,const RichText& text,TextStyle style,float seconds,Rect clip) const {
     if(!std::isfinite(seconds)) throw std::invalid_argument("Invalid rich text time");
-    return p_->render(c,p,p_->layout({},style,&text),style,clip,&text,seconds);
+    return p_->render(fallback_,c,p,p_->layout(fallback_,{},style,&text),style,clip,&text,seconds);
 }
 std::vector<int> Font::carets(std::string_view text,int size) const {
-    auto line=p_->layout(text,{.size=size});
+    auto line=p_->layout(fallback_,text,{.size=size});
     std::vector<int> result;
     result.reserve(line.letters.size()+1);
     for(auto& l:line.letters) result.push_back(l.x);
     result.push_back(line.metrics.width);
     return result;
 }
-TextMetrics Font::Impl::render(Canvas& target,Point at,Typeset typeset,TextStyle style,Rect clip,
+TextMetrics Font::Impl::render(Faces faces,Canvas& target,Point at,Typeset typeset,TextStyle style,Rect clip,
                                const RichText* rich,float seconds) {
     clip=ui_detail::canvasClip(target,clip);
     auto paint=[&](const Letter& l,int dx,int dy,Color color) {
-        auto& g=glyph(style.size,l.ch);
+        auto& g=(l.face?faces[l.face-1].get():this)->glyph(style.size,l.ch);
         int x=at.x+l.x+g.x+dx,y=at.y+l.y+g.y+dy;
         int beginX=std::max(0,clip.x-x),endX=std::min(g.w,clip.x+clip.w-x);
         int beginY=std::max(0,clip.y-y),endY=std::min(g.h,clip.y+clip.h-y);
