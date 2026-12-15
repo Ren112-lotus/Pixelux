@@ -86,8 +86,6 @@ uint64_t SaveSlots::save(unsigned slot,const Json& data) {
         }
     }
     if(!row.contains("patch")) row["full"]=data;
-    // Leave room for SaveFile's envelope inside readJson's default 64 MiB limit.
-    if(row.dump(2).size()>60u*1024*1024) throw std::length_error("Save slot exceeds size limit");
     SaveFile(1).save(folder/(std::to_string(id)+".pxs"),row);
     // Never prune the last known-good chain. Ignore cleanup failures after commit.
     if(row.contains("full")) for(auto& [rev,file]:history) if(rev<last.checkpoint) {

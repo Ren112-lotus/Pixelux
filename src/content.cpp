@@ -172,6 +172,12 @@ AssetPack AssetPack::load(const std::filesystem::path& path) {
     if(offset!=bytes.size()) throw std::runtime_error("Trailing pack data");
     return pack;
 }
+std::vector<std::string> AssetPack::keys() const {
+    std::vector<std::string> result;
+    result.reserve(files_.size());
+    for(auto& item:files_) result.push_back(item.first);
+    return result;
+}
 std::vector<uint8_t> AssetPack::read(std::string_view name) const {
     auto it=files_.find(name);
     if(it==files_.end()) throw std::out_of_range("Unknown pack key");

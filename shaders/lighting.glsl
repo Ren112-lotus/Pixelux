@@ -104,6 +104,13 @@ vec3 shade(ivec2 pixel,vec3 albedo) {
     float z=heightOf(m);
     float depth=fx.scene.x!=0u?depthOf(m):1.-uv.y*.81;
     float spec=float((m.x>>16)&255u)/255.;
+    uint id=0u;
+    if(fx.diagnostics.y!=0u) id=surface[pc.size.x*pc.size.y+(index>>2)][index&3]&15u;
+    vec4 coating=fx.coating[id];
+    if(id!=0u && coating.x>0.) {
+        albedo=transmit(albedo,p,normal,id);
+        spec=max(spec,coating.x*(1.-coating.z*.65));
+    }
     vec4 emission=unpackUnorm4x8(m.y);
     vec3 pool=vec3(0),surfaceLight=vec3(0);
     for(int j=0;j<pc.count;++j) {
@@ -141,13 +148,21 @@ vec3 shade(ivec2 pixel,vec3 albedo) {
             flux*=visibility(p,center,z,light.tint.w,light.shape.z);
         vec3 incoming=vec3(center-p,(light.tint.w-z)*fx.shading.w);
         incoming/=max(length(incoming),.0001);
-        float diffuse=max(0.,dot(normal,incoming));
+        float diffuse=max(0.,(dot(normal,incoming)+fx.lightArt.w)/(1.+fx.lightArt.w));
         float response=mix(1.,diffuse,clamp(max(fx.ambient.w,length(normal.xy)),0.,1.));
+        if(fx.lightArt.z>1.) {
+            float bands=fx.lightArt.z-1.;
+            float l=peak(flux)*response;
+            response=round(l*bands)/max(.0001,bands*peak(flux));
+        }
         vec3 reflected=flux*mix(vec3(.56)+.58*albedo,albedo*1.24,fx.ambient.w)*response;
-        if(spec>0.) {
+        reflected*=1.-coating.w*.87;
+        if(spec>0. || coating.w>0.) {
             vec3 halfV=incoming+vec3(0,0,1);
             halfV/=max(length(halfV),.0001);
-            reflected+=flux*spec*pow(max(0.,dot(halfV,normal)),32.)*2.8;
+            float exponent=id==0u?32.:mix(3.,164.,pow(1.-coating.z,3.));
+            vec3 glossy=mix(vec3(spec),albedo,coating.w);
+            reflected+=flux*glossy*pow(max(0.,dot(halfV,normal)),exponent)*2.8;
         }
         surfaceLight+=reflected;
         pool+=flux;
@@ -169,5 +184,6 @@ vec3 shade(ivec2 pixel,vec3 albedo) {
         vec3 mie=fx.sunColor.rgb*(.04/(.045+d*d));
         c+=fx.volume.w*(rayleigh+mie);
     }
+    if(fx.cloudLayers.x>0. || fx.scattering.x>0.) c=atmosphereAt(c,uv,depth);
     return max(c,vec3(0));
 }

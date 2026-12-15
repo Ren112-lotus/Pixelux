@@ -7,17 +7,39 @@
 
 using namespace px;
 namespace {
-enum Work { Base, Sprites, Culling, LightGrid, Sdf, Cascades, Combined, Count };
-constexpr std::array names{"base","sprites","culling","lighting","sdf","cascades","combined"};
+enum Work { Base, Sprites, Culling, LightGrid, Sdf, Cascades, Combined, Retained, SingleEmitter, ManyEmitters, Panels, Count };
+constexpr std::array names{"base","sprites","culling","lighting","sdf","cascades","combined","retained","one_emitter","sixteen_emitters","sixteen_panels"};
 struct Benchmark final:Game {
     Work work=Base;
     std::shared_ptr<const Sprite> tex=std::make_shared<Sprite>(Sprite{4,4,std::vector<Color>(16,rgb(0xafeeff,190))});
     std::vector<FrameStats> samples;
+    std::shared_ptr<const SurfaceMap> fixed;
     void update(Context&,float) override {}
     void draw(Frame& f,const Context&) override {
         auto [w,h]=f.canvas.size();
         f.canvas.clear(rgb(0x182334));
-        if(work==Sprites || work==Culling || work==Combined) {
+        if(work==SingleEmitter || work==ManyEmitters) {
+            int emitters=work==SingleEmitter?1:16;
+            for(int i=0;i<emitters;++i) {
+                GpuEmitter group;
+                group.count=16384/emitters;group.seed+=i;
+                group.origin={w*.5f,h*.68f};group.spread={w*.42f,h*.28f};
+                f.emit(1+i,group);
+            }
+            return;
+        }
+        if(work==Panels) {
+            auto& ui=f.overlay({w,h});
+            for(int y=0;y<4;++y) for(int x=0;x<4;++x) {
+                OverlayFX effect;
+                effect.region={x*w/4,y*h/4,std::max(1,w/4),std::max(1,h/4)};
+                effect.blur=4;effect.shadow=.5f;effect.glow=.3f;effect.tint=rgb(0x36516e,128);
+                f.overlayEffect(effect);
+                ui.rect(x*w/4+w/16,y*h/4+h/16,w/8,h/8,rgb(0x7dd6ba,150));
+            }
+            return;
+        }
+        if(work==Sprites || work==Culling || work>=Combined) {
             auto image=f.sprites.texture(tex);
             int total=work==Culling?100000:10000;
             for(int i=0;i<total;++i) {
@@ -30,19 +52,23 @@ struct Benchmark final:Game {
             auto& fx=f.fx.lighting;
             fx.sdfShadows=work!=LightGrid;
             if(work>=Cascades) fx.cascades.strength=.7f;
-            auto& map=f.surface();
+            SurfaceMap* map=fixed?nullptr:&f.surface();
             for(int i=1;i<=8;++i) {
                 int x=w*i/9,y=h*(i%2?1:3)/4;
                 Surface wall;wall.height=.9f;wall.occlusion=1;
-                map.fill({x-4,y-h/7,8,h*2/7},wall);
+                if(map) map->fill({x-4,y-h/7,8,h*2/7},wall);
                 Surface lamp;lamp.emission=rgb(0xff944f);lamp.radiance=2;
-                map.fill({x-14,y-4,6,8},lamp);
+                if(map) map->fill({x-14,y-4,6,8},lamp);
                 Light l{float(x-12),float(y),h*.4f,rgb(0xffac65),1};
                 l.shadows=true;
                 f.light(l);
             }
+            if(work==Retained) {
+                if(!fixed) fixed=std::make_shared<const SurfaceMap>(*map);
+                f.useSurface(fixed);
+            }
         }
-        if(work==Combined) {
+        if(work>=Combined) {
             f.fx.particles.count=16384;
             f.fx.particles.origin={w*.5f,h*.8f};
             f.fx.particles.spread={w*.36f,h*.1f};
@@ -69,7 +95,8 @@ struct Benchmark final:Game {
            <<','<<percentile([](auto& a){return a.gpu.lighting;})
            <<','<<percentile([](auto& a){return a.gpu.indirect;})
            <<','<<percentile([](auto& a){return a.gpu.post;})
-           <<','<<percentile([](auto& a){return a.gpu.present;})<<'\n';
+           <<','<<percentile([](auto& a){return a.gpu.present;})
+           <<','<<last.activeEmitters<<','<<last.activeParticles<<','<<last.overlayRegions<<'\n';
         out.flush();
         if(!out) throw std::runtime_error("Cannot write benchmark result");
     }
@@ -100,7 +127,7 @@ int main(int argc,char** argv) try {
     if(argc>1) file.open(argv[1]);
     auto& out=argc>1?static_cast<std::ostream&>(file):std::cout;
     if(!out) throw std::runtime_error("Cannot open benchmark results");
-    out<<"case,width,height,samples,submitted,visible,tiles,dispatches,uploaded_B,buffers_B,draw_ms,record_ms,gpu_ms,gpu_p95_ms,sprites_ms,lighting_ms,indirect_ms,post_ms,present_ms\n";
+    out<<"case,width,height,samples,submitted,visible,tiles,dispatches,uploaded_B,buffers_B,draw_ms,record_ms,gpu_ms,gpu_p95_ms,sprites_ms,lighting_ms,indirect_ms,post_ms,present_ms,emitters,particles,ui_regions\n";
     for(int i=0;i<Count;++i) {
         Benchmark game;
         game.work=Work(i);

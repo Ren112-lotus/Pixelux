@@ -2,6 +2,7 @@
 struct GpuLight { vec4 position, tint, cone, shape; uvec4 options; };
 struct GpuRipple { vec4 shape, wave; };
 struct GpuWater { vec4 bounds,motion,params,values; uvec4 colors,grid; };
+struct GpuPanel { vec4 panel,panelEffects,panelTint,panelGlow,panelShape; };
 layout(std140,binding=4) uniform Settings {
 #include "layout.inc"
 } fx;

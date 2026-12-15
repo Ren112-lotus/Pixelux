@@ -8,6 +8,14 @@ namespace px::gpu {
 namespace {
 constexpr float radians=std::numbers::pi_v<float>/180.f;
 vec4 rgbf(Color c,float a=0.f) { return {(c&255)/255.f,((c>>8)&255)/255.f,((c>>16)&255)/255.f,a}; }
+template<class T> void packPanel(T& u,const OverlayFX& panel) {
+    u.panel={float(panel.region.x),float(panel.region.y),float(panel.region.w),float(panel.region.h)};
+    u.panelEffects={std::clamp(panel.blur,0.f,24.f),std::clamp(panel.shadow,0.f,1.f),
+                    std::clamp(panel.glow,0.f,4.f),std::clamp(panel.dissolve,0.f,1.f)};
+    u.panelTint=rgbf(panel.tint,(panel.tint>>24)/255.f);
+    u.panelGlow=rgbf(panel.glowColor,(panel.glowColor>>24)/255.f);
+    u.panelShape={panel.shadowOffset.x,panel.shadowOffset.y,std::clamp(panel.radius,1.f,32.f),0};
+}
 vec4 v4(Vec3 v,float w=0.f) { return {v.x,v.y,v.z,w}; }
 uint32_t word(float x) { return std::bit_cast<uint32_t>(x); }
 unsigned byte(float x) { return unsigned(std::lround(std::clamp(x,0.f,1.f)*255)); }
@@ -114,7 +122,7 @@ void colorTables(std::vector<uint32_t>& table,const ColorGrade& grade,const Pale
 }
 } // namespace
 
-void SettingsUpload::prepare(const Frame& frame,float dt,bool reset,bool hasHistory,bool resetParticles) {
+void SettingsUpload::prepare(const Frame& frame,float dt,bool reset,bool hasHistory) {
     const auto& fx=frame.fx;
     const auto& light=fx.lighting;
     const auto& fog=fx.atmosphere;
@@ -123,7 +131,6 @@ void SettingsUpload::prepare(const Frame& frame,float dt,bool reset,bool hasHist
     const auto& p=fx.pixels;
     const auto& d=fx.display;
     const auto& w=fx.warp;
-    const auto& e=fx.particles;
     auto water=frame.water();
     auto& u=data;
     u={};
@@ -167,14 +174,24 @@ void SettingsUpload::prepare(const Frame& frame,float dt,bool reset,bool hasHist
     u.pattern={w.halftone,w.ascii,w.kaleidoscope,w.haze};
     u.vision={w.thermal,w.nightVision,float(std::clamp(w.cells,2,64)),float(std::clamp(w.sectors,2,64))};
     u.shock={w.center.x,w.center.y,w.waveRadius,std::max(.0001f,w.waveWidth)};
-    if(e.count>65536) throw std::invalid_argument("Too many GPU particles (max 65536)");
-    u.emitter={e.origin.x,e.origin.y,e.spread.x,e.spread.y};
-    u.velocity={e.velocity.x,e.velocity.y,e.variation.x,e.variation.y};
-    u.force={e.acceleration.x,e.acceleration.y,e.turbulence,std::max(.016f,e.lifetime)};
-    u.sprite={std::clamp(e.size,1.f,8.f),std::clamp(e.glow,0.f,8.f),e.floor,e.bounce};
-    u.particleStart=rgbf(e.start,float(e.start>>24)/255.f);
-    u.particleEnd=rgbf(e.end,float(e.end>>24)/255.f);
-    u.population={e.count,e.seed,uint32_t(e.collide),uint32_t(resetParticles)};
+    packPanel(u,fx.overlay);
+    for(const auto& panel:frame.overlayEffects()) packPanel(u.panels[u.regionInfo.x++],panel);
+    u.population.x=frame.particleCount();
+    u.subpixel={fx.cameraOffset.x,fx.cameraOffset.y,0,0};
+    u.cloudLayers={std::clamp(fog.clouds,0.f,1.f),std::clamp(fog.coverage,0.f,1.f),
+                   fog.cloudLine,float(std::clamp(fog.samples,2,32))};
+    u.scattering={std::clamp(fog.shafts,0.f,4.f),std::clamp(fog.anisotropy,-.88f,.88f),0,0};
+    u.cinema={std::clamp(g.toe,0.f,1.f),std::clamp(g.shoulder,.05f,1.f),
+              std::clamp(g.highlightDesaturation,0.f,1.f),0};
+    u.waterDetail[0]={water.absorption,water.shoreFoam,0,0};
+    for(size_t i=1;i<fx.materials.size();++i) {
+        auto& m=fx.materials[i];
+        u.coating[i]={std::clamp(m.transmission,0.f,1.f),std::clamp(m.ior,1.f,3.f),
+                      std::clamp(m.roughness,0.f,1.f),std::clamp(m.metallic,0.f,1.f)};
+        u.crystal[i]={std::clamp(m.thickness,0.f,256.f),std::clamp(m.dispersion,0.f,1.f),
+                      std::clamp(m.frost,0.f,1.f),0};
+        u.absorption[i]=rgbf(m.tint);
+    }
     if(frame.overlayImage() || frame.viewImage()) {
         auto size=frame.outputSize();
         u.outputInfo={unsigned(size.w),unsigned(size.h),uint32_t(frame.filterBase),uint32_t(frame.overlayImage()!=nullptr)};
@@ -196,6 +213,7 @@ void SettingsUpload::prepare(const Frame& frame,float dt,bool reset,bool hasHist
         auto& dst=u.pools[u.waters.x++];
         auto r=area.bounds;
         auto& w=area.water;
+        u.waterDetail[u.waters.x]={w.absorption,w.shoreFoam,0,0};
         dst.bounds={float(r.x),float(r.y),float(r.w),float(r.h)};
         dst.motion={w.speed,w.distortion,w.mirrorScale,w.transmission<0?w.refraction:w.transmission};
         dst.params={w.refraction,w.caustics,w.fresnel,w.viewAngle*radians};
@@ -247,22 +265,15 @@ void SettingsUpload::prepare(const Frame& frame,float dt,bool reset,bool hasHist
                      rc.strength>0?uint32_t(rc.levels):0u,uint32_t(rc.spacing)};
     u.radiance={rc.strength,rc.interval,rc.falloff,std::clamp(rc.diffuse,0.f,1.f)};
     u.skyRadiance=v4(rc.sky,float(rc.indirectOnly));
-    u.diagnostics={uint32_t(light.showDistance),0,0,0};
+    u.lightArt={std::clamp(rc.edgeGuard,0.f,1.f),std::clamp(rc.saturation,0.f,4.f),
+                float(std::clamp(light.bands,0,64)),std::clamp(light.wrap,0.f,1.f)};
+    uint32_t ids=frame.materials() && frame.materials()->hasIDs();
+    u.diagnostics={uint32_t(light.showDistance),ids,ids,0};
     index=0;
     for(auto ring:frame.ripples()) {
         u.rings[index++]={{ring.center.x,ring.center.y,ring.radius,ring.amplitude},
                           {ring.width,ring.wavelength,0,0}};
     }
-    indirect=light.indirect!=0 || fog.rays!=0 || e.count>0;
-    lens=fx.bloom!=0 || o.halation!=0 || o.flare!=0 || o.dirt!=0 || o.anamorphic!=0
-         || o.dof!=0 || o.bokeh!=0 || o.tiltShift!=0 || o.motionBlur!=0 || o.radialBlur!=0
-         || o.directionalBlur!=0;
-    history=d.persistence!=0 || d.ghosting!=0 || w.datamosh!=0 || w.feedback!=0;
-    sort=p.sorting!=0;
-    distort=o.lensDistortion!=0 || o.aberration!=0 || p.block>1 || p.adaptive!=0 || p.resolution<1
-        || p.transition!=0 || p.outline!=0 || p.displacement!=0 || d.curvature!=0 || d.crt!=0
-        || d.vhs!=0 || d.ntsc!=0 || d.interference!=0 || w.distortion!=0 || w.shockwave!=0
-        || w.glitch!=0 || w.split!=0 || w.ripple!=0 || w.edge!=0 || w.sharpen!=0 || w.emboss!=0
-        || w.halftone!=0 || w.ascii!=0 || w.kaleidoscope!=0 || w.haze!=0;
+
 }
 } // namespace px::gpu

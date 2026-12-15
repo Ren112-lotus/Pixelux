@@ -15,6 +15,7 @@ struct Surface {
     float occlusion=0;                 // 0 = no shadow caster
     float depth=.5f;
     uint16_t lightMask=0xffff;
+    uint8_t material=0;                // 1..15 index Effects::materials, 0 is the classic response
 };
 struct SurfaceImages {
     const Sprite* normals=nullptr;     // RG maps to [-1,1]
@@ -23,6 +24,7 @@ struct SurfaceImages {
     const Sprite* height=nullptr;      // red channel
     const Sprite* depth=nullptr;       // red channel
     const Sprite* mask=nullptr;        // alpha
+    const Sprite* material=nullptr;    // red channel, IDs 0..15
 };
 class SurfaceMap {
 public:
@@ -32,11 +34,16 @@ public:
     void fill(Rect region, Surface material);
     void stamp(Rect region,const SurfaceImages& images,Surface base={});
     Surface get(int x,int y) const;
-    std::span<const Packed> pixels() const { return data_; }
+    std::span<const Packed> pixels() const { return {data_.data(),size_t(size_.w)*size_.h}; }
+    // A trailing plane of four material IDs per slot is allocated on demand.
+    std::span<const Packed> storage() const { return data_; }
+    bool hasIDs() const { return data_.size()>size_t(size_.w)*size_.h; }
+    uint32_t materialID(size_t index) const;
     Size size() const { return size_; }
 private:
     Size size_{};
     std::vector<Packed> data_;
+    void assignID(size_t index,uint8_t id);
 };
 
 enum class LightKind : uint32_t { Point, Spot, Directional, Area };
@@ -64,6 +71,8 @@ struct RadianceCascades {
     float diffuse=.25f;    // bounce from illuminated, non-emitting occluders
     Vec3 sky{};            // incoming RGB when the ray escapes
     bool indirectOnly=false;
+    float edgeGuard=0;                // reject probes across solid walls, 0..1
+    float saturation=1;
 };
 struct Lighting {
     Vec3 ambient{1,1,1};
@@ -76,6 +85,8 @@ struct Lighting {
     bool sdfShadows=false;
     bool showDistance=false;
     RadianceCascades cascades;
+    int bands=0;                       // quantize each light's diffuse intensity, 0 = smooth
+    float wrap=0;                      // soften the terminator on rounded surfaces
 };
 struct Atmosphere {
     Color fogColor=rgb(0x95b4d3), sunColor=rgb(0xffdb97);
@@ -85,6 +96,9 @@ struct Atmosphere {
     float scattering=0, cloudShadow=0;
     Vec2 wind{.04f,.01f};
     float scale=1;
+    float clouds=0, coverage=.48f, cloudLine=.58f;
+    float shafts=0, anisotropy=.42f;
+    int samples=10;                   // screen-space cloud and sun integration, 2..32
 };
 struct Ripple {
     Vec2 center{};
@@ -100,6 +114,7 @@ struct Water {
     float caustics=0, fresnel=0, viewAngle=55;
     float speed=1, distortion=1, mirrorScale=1.36f;
     float transmission=-1;             // underwater visibility, -1 follows refraction
+    float absorption=0, shoreFoam=0;
 };
 // Damped 2D wave equation. Supply a fixed update step to advance().
 class WaveField {
@@ -121,7 +136,7 @@ struct WaterRegion {
     std::shared_ptr<const WaveField> wave; // optional independent waves
 };
 
-enum class ToneMap : uint32_t { Clamp, Reinhard, ACES, Filmic };
+enum class ToneMap : uint32_t { Clamp, Reinhard, ACES, Filmic, Cinema };
 enum class Dither : uint32_t { None, Ordered, BlueNoise };
 enum class PaletteMode : uint32_t { Off, Nearest, Luminance, IndexedRed };
 
@@ -152,6 +167,7 @@ struct ColorGrade {
     float gradientAmount=1;
     std::shared_ptr<const Lut3D> lut;
     float lutAmount=1;
+    float toe=.12f, shoulder=.68f, highlightDesaturation=.35f; // Cinema
 };
 struct Palette {
     std::vector<Color> colors;          // 2..256 colors
@@ -199,6 +215,26 @@ struct GpuEmitter {
     Color start=rgb(0xffda74),end=rgb(0xe93251);
     float floor=-1, bounce=.5f;
     bool collide=false;
+    Vec2 attractor{};
+    float attraction=0, swirl=0, drag=0;
+    float trail=0, endSize=-1, twinkle=0; // trail duration in seconds
+    float timeScale=1;                  // 0 freezes this emitter, accepted range 0..4
+    bool restart=false;                 // reset only this emitter for this draw
+};
+// The canvas behind a transparent surface supplies the refracted image.
+struct OpticalMaterial {
+    Color tint=rgb(0xffffff);
+    float transmission=0, ior=1.5f, roughness=.3f, metallic=0;
+    float thickness=8, dispersion=0, frost=0;
+    static OpticalMaterial glass(Color tint=rgb(0xc3edff));
+    static OpticalMaterial ice(Color tint=rgb(0x96ddff));
+};
+struct OverlayFX {
+    Rect region{};                     // target pixels, empty selects the whole output
+    float blur=0, shadow=0, glow=0;
+    Color tint=0, glowColor=rgb(0x7beafa);
+    Vec2 shadowOffset{2,3};
+    float radius=3, dissolve=0;
 };
 struct Effects {
     float time=0, bloom=0, vignette=0, exposure=1;
@@ -214,5 +250,8 @@ struct Effects {
     bool resetHistory=false;            // camera cuts and scene changes
     bool holdHistory=false;             // keep temporal effects still while inspecting a paused frame
     bool hdr=true;                      // preserve values above 1 through lighting and optics
+    std::array<OpticalMaterial,16> materials{};
+    OverlayFX overlay;
+    Vec2 cameraOffset{};               // logical texture offset, after grading, before UI
 };
 } // namespace px

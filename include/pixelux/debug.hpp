@@ -1,4 +1,6 @@
 #pragma once
+#include <pixelux/ecs.hpp>
+#include <pixelux/stats.hpp>
 #include <pixelux/assets.hpp>
 #include <pixelux/ui.hpp>
 #include <deque>

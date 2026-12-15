@@ -1,4 +1,4 @@
-#include <pixelux/pixelux.hpp>
+#include <pixelux/canvas.hpp>
 #include <lodepng.h>
 #include <bit>
 #include <cstring>
@@ -45,10 +45,6 @@ Rect viewport(Size window, Size logical, bool integerScale) {
     int w = std::max(1, int(std::round(s*logical.w)));
     int h = std::max(1, int(std::round(s*logical.h)));
     return {(window.w-w)/2, (window.h-h)/2, w, h};
-}
-void Context::setResolution(int w, int h) {
-    if (!validResolution({w,h})) throw std::invalid_argument("Unsupported canvas dimensions");
-    resolution = {w,h};
 }
 Sprite Sprite::load(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
@@ -189,95 +185,5 @@ void Tilemap::draw(Canvas& target, const Sprite& atlas, Point offset, int scale)
             target.blit(atlas,{(id%stride)*tileSize,(id/stride)*tileSize,tileSize,tileSize},
                         {offset.x+x*step,offset.y+y*step,step,step});
         }
-}
-void Frame::begin(Size size, float time) {
-    canvas.resize(size);
-    canvas.clear(rgb(0));
-    lights_.clear();
-    sprites.clear();
-    graph.reset();
-    backSprites_=0;
-    layers_.clear();
-    overlayActive_=materialsActive_=viewActive_=false;
-    destination={};
-    filterBase=false;
-    ripples_.clear();
-    waves_.clear();
-    waveSize_={};
-    water_={};
-    regions_.clear();
-    fx={time};
-}
-void Frame::reflect(Water w) {
-    if (w.y < 1 || w.y >= canvas.height() || hasWater())
-        throw std::invalid_argument("Invalid waterline or a second capture. Use reflectRegions for several surfaces.");
-    flushLayers();
-    water_=w;
-    backSprites_=sprites.size();
-    back_.resize(canvas.size());
-    std::swap(back_,canvas);
-    canvas.clear();
-}
-void Frame::reflectRegions(std::span<const WaterRegion> areas) {
-    if(areas.empty() || areas.size()>maxWaterRegions)
-        throw std::invalid_argument("Expected 1-16 reflection regions");
-    std::vector<WaterRegion> regions(areas.begin(),areas.end());
-    for(auto& r:regions) {
-        if(!r.water.y) r.water.y=r.bounds.y;
-        if(r.water.y<=0 || r.water.y>=canvas.height() || r.bounds.w<=0 || r.bounds.h<=0 ||
-           int64_t(r.bounds.y)+r.bounds.h<=r.water.y)
-            throw std::invalid_argument("Invalid water region or horizon");
-        if(r.mask && (!validResolution({r.mask->w,r.mask->h}) ||
-           r.mask->pixels.size()!=size_t(r.mask->w)*r.mask->h))
-            throw std::invalid_argument("Invalid water alpha mask");
-    }
-    reflect(regions.front().water);
-    regions_=std::move(regions);
-}
-void Frame::light(Light l) {
-    if ((l.radius > 0 || l.kind==LightKind::Directional) && lights_.size()<maxLights)
-        lights_.push_back(std::move(l));
-}
-Layer& Frame::layer(int order) {
-    auto [it,created]=layers_.try_emplace(order);
-    if(created) it->second.image.resize(canvas.size());
-    return it->second;
-}
-void Frame::flushLayers() {
-    for(auto& [order,l]:layers_) if(l.visible) composite(canvas,l.image,l.position,l.style);
-    layers_.clear();
-    if(viewActive_) view_->flushLayers();
-}
-Frame& Frame::view(Size resolution,Rect area,float reveal,Color divider) {
-    if(viewActive_) throw std::logic_error("At most one offscreen view per frame");
-    if(area.w<=0 || area.h<=0 || !std::isfinite(reveal))
-        throw std::invalid_argument("Invalid view area or reveal");
-    if(!view_ || view_.use_count()!=1) view_=std::make_shared<Frame>();
-    view_->begin(resolution,fx.time);
-    viewArea_=area;
-    viewWidth_=int(std::lround(double(area.w)*std::clamp(reveal,0.f,1.f)));
-    viewDivider_=divider;
-    viewActive_=true;
-    return *view_;
-}
-Canvas& Frame::overlay(Size size) {
-    if(!overlayActive_ || overlay_.size()!=size) {
-        overlay_.resize(size);
-        overlay_.clear();
-    }
-    overlayActive_=true;
-    return overlay_;
-}
-SurfaceMap& Frame::surface() {
-    if(!materialsActive_) surface_.reset(canvas.size());
-    materialsActive_=true;
-    return surface_;
-}
-void Frame::ripple(Ripple wave) {
-    if (ripples_.size()<maxRipples && wave.width>0 && wave.wavelength>0) ripples_.push_back(wave);
-}
-void Frame::waves(const WaveField& field) {
-    waveSize_=field.size();
-    waves_.assign(field.samples().begin(),field.samples().end());
 }
 } // namespace px

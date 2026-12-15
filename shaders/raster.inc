@@ -17,8 +17,9 @@
                 if(any(lessThan(uv,vec2(0.))) || any(greaterThanEqual(uv,item.rect.zw))) continue;
                 uint src=item.tex.x+(mapped?6u:1u)*(uint(uv.x)+uint(uv.y)*item.tex.y);
 #ifdef MATERIALS
-                float coverage=float(texels[src]>>24)*float(item.tex.z>>24)*float(texels[src+5u])/(255.*255.*255.);
+                float coverage=float(texels[src]>>24)*float(item.tex.z>>24)*float(texels[src+5u]&255u)/(255.*255.*255.);
                 if(coverage>0.) {
+                    if(coverage>=.5) materialID=texels[src+5u]>>8;
                     uvec4 m=uvec4(texels[src+1u],texels[src+2u],texels[src+3u],texels[src+4u]);
                     surface=combine(surface,m,mat2(item.basis.xy,item.basis.zw),coverage);
                 }

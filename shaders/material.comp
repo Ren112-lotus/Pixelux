@@ -38,10 +38,14 @@ void main() {
     int i=indexOf(p);
     uvec4 surface=uvec4(0x8080u,0u,0u,0xffff8000u);
     if(fx.binning.z!=0u) surface=pixels[i];
+    int idSlot=pc.size.x*pc.size.y+(i>>2);
+    uint materialID=0u;
+    if(fx.diagnostics.z!=0u) materialID=pixels[idSlot][i&3];
     uvec2 tile=uvec2(p)/fx.batch.y;
     uint base=binOffset(tile.x+tile.y*fx.batch.z);
     if(words[base]!=0u) {
 #include "raster.inc"
     }
     pixels[i]=surface;
+    if(fx.diagnostics.y!=0u) pixels[idSlot][i&3]=materialID;
 }

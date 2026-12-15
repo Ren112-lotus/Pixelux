@@ -6,7 +6,7 @@ float waveSample(uvec4 grid,ivec2 p) {
 
 // The source below the horizon stores submerged scenery. The region above it
 // supplies the mirror image. All offsets are rounded once in logical pixels.
-vec3 waterAt(ivec2 p,GpuWater pool) {
+vec3 waterAt(ivec2 p,GpuWater pool,vec2 detail) {
     int line=int(pool.values.x);
     float scale=unitScale();
     float depth=float(p.y-line)/max(1.,pool.bounds.y+pool.bounds.w-line);
@@ -82,6 +82,17 @@ vec3 waterAt(ivec2 p,GpuWater pool) {
         vec3 gold=unpackUnorm4x8(pool.colors.y).rgb;
         col+=gold*(path*(.12+glint*.76)+.13*exp(-abs(dx)*.038));
     }
+    if(detail.x>0.) {
+        vec3 pigment=unpackUnorm4x8(pool.colors.x).rgb;
+        vec3 trans=exp(-detail.x*depth*(vec3(1.6,1.1,.83)-pigment*.74));
+        col=mix(pigment*.68,col,trans);
+    }
+    if(detail.y>0.) {
+        float coast=abs(y-1.5-wave*.93-1.2*sin(x*.1+t));
+        float bubbles=smoothstep(.23,.79,smoothNoise(vec2(x*.41+t*.56,y*.6)));
+        float coverage=(1.-smoothstep(.55,2.65,coast))*(.34+bubbles);
+        col=mix(col,vec3(.82,.97,1.),clamp(coverage*detail.y,0.,1.));
+    }
     return col;
 }
 
@@ -91,7 +102,7 @@ vec3 reflections(ivec2 p,vec3 base) {
         GpuWater pool=GpuWater(vec4(0.,0.,pc.size),fx.waterMotion,fx.waterParams,
             vec4(float(pc.water),pc.opacity,pc.amplitude,pc.shineX),
             uvec4(pc.tint,pc.shine,0,0),uvec4(0,fx.scene.zw,0));
-        return waterAt(p,pool);
+        return waterAt(p,pool,fx.waterDetail[0].xy);
     }
     for(uint k=0u;k<fx.waters.x;++k) {
         GpuWater pool=fx.pools[k];
@@ -104,7 +115,7 @@ vec3 reflections(ivec2 p,vec3 base) {
             uint index=q.x+q.y*dim.x;
             coverage=float((data[pool.colors.z+index/4u]>>((index%4u)*8u))&255u)/255.;
         }
-        if(coverage>0.) base=mix(base,waterAt(p,pool),coverage);
+        if(coverage>0.) base=mix(base,waterAt(p,pool,fx.waterDetail[k+1u].xy),coverage);
     }
     return base;
 }

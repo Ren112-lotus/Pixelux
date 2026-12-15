@@ -81,7 +81,58 @@ Sprite normalMap(const Sprite& image,float strength,HeightSource source,bool wra
     }
     return normals;
 }
+Sprite normalMap(const Sprite& image,const NormalSettings& s) {
+    validate(image);
+    if(!(s.radius>=1 && s.radius<=32 && std::isfinite(s.strength) && s.detail>=0 && s.detail<=1 &&
+         s.bevel>=0 && s.bevel<=8)) throw std::invalid_argument("Invalid normal map settings");
+    Sprite out{image.w,image.h,std::vector<Color>(image.pixels.size())};
+    auto pixel=[&](int x,int y)->Color {
+        if(s.wrap) {
+            x=(x%image.w+image.w)%image.w;
+            y=(y%image.h+image.h)%image.h;
+        }
+        if(unsigned(x)>=unsigned(image.w)||unsigned(y)>=unsigned(image.h)) return 0;
+        return image.pixels[size_t(y)*image.w+x];
+    };
+    auto height=[&](Color c) {
+        float a=(c>>24)/255.f;
+        if(s.source==HeightSource::Alpha) return a;
+        if(s.source==HeightSource::Red) return a*float(c&255)/255;
+        return a*((c&255)*.2126f+(c>>8&255)*.7152f+(c>>16&255)*.0722f)/255.f;
+    };
+    for(int y=0;y<image.h;++y) for(int x=0;x<image.w;++x) {
+        size_t i=size_t(y)*image.w+x;
+        auto a=image.pixels[i]&0xff000000u;
+        if(!a) {out.pixels[i]=0xff8080; continue;}
+        // Multiscale Scharr derivatives. A separate alpha profile lets a
+        // flat-colored silhouette catch light independently of painted detail.
+        auto gradient=[&](int r) {
+            Vec2 sum{};
+            for(int k=-1;k<=1;++k) {
+                float w=(k==0?10.f:3.f)/32;
+                sum.x+=w*(height(pixel(x-r,y+k*r))-height(pixel(x+r,y+k*r)));
+                sum.y+=w*(height(pixel(x+k*r,y-r))-height(pixel(x+k*r,y+r)));
+            }
+            return sum;
+        };
+        auto v=gradient(1)*s.detail+gradient(s.radius)*(1-s.detail);
+        if(s.bevel>0) {
+            Vec2 edge{};
+            for(int r=1;r<=s.radius;++r) {
+                edge.x+=float(pixel(x-r,y)>>24)-float(pixel(x+r,y)>>24);
+                edge.y+=float(pixel(x,y-r)>>24)-float(pixel(x,y+r)>>24);
+            }
+            v=v+edge*(s.bevel/(255*s.radius));
+        }
+        v=v*s.strength;
+        if(s.flipY) v.y=-v.y;
+        float z=1/std::sqrt(1+dot(v,v));
+        auto pack=[](float n){return uint32_t(std::lround(128+127*n));};
+        out.pixels[i]=a|(pack(z)<<16)|(pack(v.y*z)<<8)|pack(v.x*z);
+    }
+    return out;
+}
 void Material2D::stamp(SurfaceMap& surface,Rect area) const {
-    surface.stamp(area,{normals.get(),emission.get(),specular.get(),height.get(),depth.get(),mask.get()},base);
+    surface.stamp(area,{normals.get(),emission.get(),specular.get(),height.get(),depth.get(),mask.get(),material.get()},base);
 }
 } // namespace px

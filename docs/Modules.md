@@ -2,7 +2,7 @@
 
 [開発ガイド](Runtime.md) ・ [水面と光](GPU.md) ・ [シミュレーションの検査](../tests/simulation.cpp) ・ [環境の検査](../tests/nature.cpp)
 
-プロジェクトで使うライブラリだけをリンクします。全機能を使う場合は `Pixelux::Modules` と `#include <pixelux/modules.hpp>` でまとめられます。
+13.0 以降は各環境ライブラリの依存先を個別に分けています。ウィンドウを開くゲームでは基本の `Pixelux::Pixelux` に必要なモジュールを追加します。単体の検査ツールでは使うモジュールだけをリンクできます。全機能を使う場合は `Pixelux::Modules` と `#include <pixelux/modules.hpp>` でまとめられます。
 
 | ターゲット | ヘッダー | 担当する処理 |
 |---|---|---|
@@ -13,7 +13,7 @@
 | `Pixelux::Procedural` | `pixelux/procedural.hpp` | ノイズ、散布、チャンクの手続き生成 |
 
 ```cmake
-target_link_libraries(MyGame PRIVATE Pixelux::Terrain Pixelux::Nature)
+target_link_libraries(MyGame PRIVATE Pixelux::Pixelux Pixelux::Terrain Pixelux::Nature)
 ```
 
 どのモジュールもゲームが呼び出した時点で進みます。エンジンは「地面を削る」「水が移る」「仲間から離れ過ぎない」といった処理を提供します。「何を壊せるか」「いつ実がなるか」「どの動物が何を食べるか」はゲーム側で決めます。例えば木を倒した場合は、ゲーム側で枝を落とし、地形の該当部分を消し、必要なら衝突形状を更新する順に進めます。

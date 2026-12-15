@@ -18,6 +18,17 @@ vec3 tonemap(vec3 c) {
     int mode=int(fx.meter.w);
     if(mode==1) return c/(1.+c);
     if(mode==2) return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);
+    if(mode==4) {
+        // A soft shoulder in luminance space keeps hue stable in bright
+        // highlights. Compress remaining out-of-gamut chroma towards grey.
+        float y=luma(c);
+        float foot=y*mix(1.,y/(y+.065),fx.cinema.x);
+        float knee=1.-fx.cinema.y*.75;
+        float mapped=foot<knee?foot:knee+(1.-knee)*(1.-exp(-(foot-knee)/(1.-knee)));
+        vec3 chroma=(c-y)*(mapped/max(y,1.e-6));
+        float limit=min(1.,(1.-mapped)/max(peak(chroma),1.e-6));
+        return vec3(mapped)+chroma*limit*(1.-fx.cinema.z*smoothstep(knee,1.8,y));
+    }
     if(mode==3) {
         vec3 x=max(c-.004,vec3(0));
         return x*(6.2*x+.5)/(x*(6.2*x+1.7)+.06);

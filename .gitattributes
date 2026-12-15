@@ -1,0 +1,3 @@
+# These are byte-for-byte SDK compatibility fixtures from release 12.
+tests/fixtures/** -text
+*.spv binary

@@ -1,4 +1,5 @@
 #pragma once
+#include <pixelux/stats.hpp>
 #include <pixelux/ecs.hpp>
 #include <pixelux/composite.hpp>
 #include <pixelux/effects.hpp>
@@ -61,20 +62,17 @@ void drawSprites(SpriteBatch&,const World&,Camera camera={});
 enum class HeightSource { Luminance, Alpha, Red };
 // A Sobel derivative of the height field, encoded as RGB unit normals.
 Sprite normalMap(const Sprite&,float strength=2,HeightSource source=HeightSource::Luminance,bool wrap=false);
+struct NormalSettings {
+    HeightSource source=HeightSource::Luminance;
+    float strength=2, bevel=.7f, detail=.45f;
+    int radius=3;                       // broad detail and alpha silhouette, 1..32
+    bool wrap=false, flipY=false;
+};
+Sprite normalMap(const Sprite&,const NormalSettings&);
 struct Material2D {
     Surface base;
     std::shared_ptr<const Sprite> normals,emission,specular,height,depth,mask;
+    std::shared_ptr<const Sprite> material;
     void stamp(SurfaceMap&,Rect area) const;
-};
-
-struct FrameStats {
-    uint64_t frame=0,uploadedBytes=0,allocatedBytes=0;
-    uint32_t submitted=0,visible=0,activeTiles=0,dispatches=0;
-    double updateMs=0,drawMs=0,gpuMs=-1,recordMs=0;
-    // Adjacent GPU timestamp intervals. The secondary view includes all its
-    // passes. Lighting includes SDF generation. -1 means no GPU timestamps.
-    struct Timings {
-        double secondary=-1,sprites=-1,lighting=-1,indirect=-1,post=-1,present=-1;
-    } gpu;
 };
 } // namespace px

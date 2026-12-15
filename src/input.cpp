@@ -1,7 +1,34 @@
-#include <pixelux/input.hpp>
+#include <pixelux/actions.hpp>
 #include <pixelux/data.hpp>
 
 namespace px {
+std::optional<Binding> captureBinding(const Input& in,const Input& previous,float threshold) {
+    if(!(threshold>0 && threshold<=1)) throw std::invalid_argument("Invalid capture threshold");
+    auto key=[&](int code) {return in.edge[code] || (in.held[code]&&!previous.held[code]);};
+    int modifier=-1;
+    for(int i=int(Key::Shift);i<=int(Key::RightSuper);++i) if(in.held[i]) {modifier=i;break;}
+    for(int i=0;i<512;++i) if(key(i) && !(i>=int(Key::Shift)&&i<=int(Key::RightSuper))) {
+        auto b=Binding::key(Key(i));b.modifier=modifier;return b;
+    }
+    for(int i=0;i<8;++i) if(in.clicks[i] || (i==0 && in.clicked)) {
+        auto b=Binding::mouse(i);b.modifier=modifier;return b;
+    }
+    if(in.scroll!=0) return Binding::wheel(std::copysign(1.f,in.scroll));
+    for(int i=0;i<4;++i) if(in.pads[i].connected) {
+        auto& p=in.pads[i];
+        for(int j=0;j<15;++j) if(p.edge[j]) return Binding::button(PadButton(j),i);
+        for(int j=0;j<6;++j) if(std::abs(p.axes[j])>=threshold && std::abs(previous.pads[i].axes[j])<threshold)
+            return Binding::axis(PadAxis(j),i,std::copysign(1.f,p.axes[j]));
+    }
+    return std::nullopt;
+}
+Vec2 radialStick(Vec2 v,float deadZone,float exponent) {
+    if(!(deadZone>=0&&deadZone<1&&exponent>0&&std::isfinite(exponent)&&std::isfinite(length(v))))
+        throw std::invalid_argument("Invalid stick response");
+    float size=length(v);
+    if(size<=deadZone) return {};
+    return (v/size)*std::pow((std::min(1.f,size)-deadZone)/(1-deadZone),exponent);
+}
 void ActionMap::bind(std::string name,std::vector<Binding> bindings,float threshold) {
     if(name.empty() || !(threshold>0 && threshold<=1)) throw std::invalid_argument("Invalid action");
     for(auto b:bindings) {
@@ -13,7 +40,7 @@ void ActionMap::bind(std::string name,std::vector<Binding> bindings,float thresh
         case Binding::Kind::Axis: limit=6; break;
         case Binding::Kind::Wheel: limit=1; break;
         }
-        if(b.code<0 || b.code>=limit || b.player<0 || b.player>=4 ||
+        if(b.code<0 || b.code>=limit || b.player<0 || b.player>=4 || b.modifier< -1 || b.modifier>=512 ||
            !(b.deadZone>=0 && b.deadZone<1) || !std::isfinite(b.scale))
             throw std::invalid_argument("Invalid input binding");
     }
@@ -28,6 +55,7 @@ void ActionMap::update(const Input& in) {
         float sum=0;
         bool tap=false;
         for(auto b:e.bindings) {
+            if(b.modifier>=0 && !in.held[b.modifier]) continue;
             float value=0;
             bool edge=false;
             auto& pad=in.pads[b.player];
@@ -74,7 +102,7 @@ void ActionMap::save(const std::filesystem::path& path) const {
     for(auto& [name,entry]:entries_) {
         Json bindings=Json::array();
         for(auto b:entry.bindings)
-            bindings.push_back({int(b.kind),b.code,b.scale,b.player,b.deadZone});
+            bindings.push_back({int(b.kind),b.code,b.scale,b.player,b.deadZone,b.modifier});
         config[name]={{"bindings",bindings},{"threshold",entry.threshold}};
     }
     writeJson(path,config);
@@ -87,9 +115,136 @@ void ActionMap::load(const std::filesystem::path& path) {
         std::vector<Binding> bindings;
         if(!data.at("bindings").is_array()) throw std::invalid_argument("Expected bindings array");
         for(auto& b:data.at("bindings"))
-            bindings.push_back({Binding::Kind(b.at(0).get<int>()),b.at(1),b.at(2),b.at(3),b.at(4)});
+            bindings.push_back({Binding::Kind(b.at(0).get<int>()),b.at(1),b.at(2),b.at(3),b.at(4),
+                                b.size()>=6?b.at(5).get<int>():-1});
         result.bind(name,std::move(bindings),data.at("threshold"));
     }
     entries_.swap(result.entries_);
+}
+void PressBuffer::update(Action action,float dt,float window) {
+    if(!(dt>=0 && std::isfinite(dt) && window>=0 && std::isfinite(window)))
+        throw std::invalid_argument("Invalid input timing");
+    pressed_=action.pressed;down_=action.down;
+    prior_=pressed_?0:held_;
+    held_=down_?prior_+dt:0;
+    remaining_=pressed_?window:std::max(0.f,remaining_-dt);
+}
+bool PressBuffer::consume() {
+    bool pending=pressed_||remaining_>0;pressed_=false;remaining_=0;return pending;
+}
+bool PressBuffer::repeat(float delay,float interval) const {
+    if(!(delay>=0 && interval>0 && std::isfinite(delay) && std::isfinite(interval)))
+        throw std::invalid_argument("Invalid repeat timing");
+    return pressed_ || (down_ && held_>=delay && (prior_<delay ||
+        std::floor((held_-delay)/interval)>std::floor((prior_-delay)/interval)));
+}
+ActionTape::ActionTape(uint32_t seed,float step):seed_(seed),step_(step) {
+    if(!(step>0&&step<=1)) throw std::invalid_argument("Invalid recording interval");
+}
+void ActionTape::record(const ActionMap& map,float updateStep) {
+    if(updateStep!=step_) throw std::invalid_argument("Action tape tick does not match update step");
+    record(map);
+}
+void ActionTape::record(const ActionMap& map) {
+    if(size()==SIZE_MAX) throw std::length_error("Action tape is full");
+    if(map.entries_.empty() || map.entries_.size()>512) throw std::invalid_argument("Invalid recording channels");
+    if(names_.empty()) for(auto& entry:map.entries_) names_.push_back(entry.first);
+    if(map.entries_.size()!=names_.size()) throw std::invalid_argument("Action channels changed");
+    size_t index=0;
+    bool same=!runs_.empty();
+    for(auto& [name,entry]:map.entries_) {
+        if(name!=names_[index]) throw std::invalid_argument("Action channels changed");
+        if(same && runs_.back().actions[index]!=entry.action) same=false;
+        ++index;
+    }
+    if(same) {++runs_.back().end;return;}
+    Run next{size()+1,{}};
+    next.actions.reserve(names_.size());
+    for(auto& e:map.entries_) next.actions.push_back(e.second.action);
+    runs_.push_back(std::move(next));
+}
+void ActionTape::apply(size_t tick,ActionMap& map) const {
+    if(tick>=size()) throw std::out_of_range("Playback tick outside tape");
+    auto run=std::upper_bound(runs_.begin(),runs_.end(),tick,[](size_t t,const Run& r){return t<r.end;});
+    for(auto& e:map.entries_) e.second.action={};
+    for(size_t i=0;i<names_.size();++i)
+        map.entries_.try_emplace(names_[i],ActionMap::Entry{{},{},.5f}).first->second.action=run->actions[i];
+}
+namespace {
+double sourceRate(float step) {
+    double hz=1./double(step);
+    auto rounded=std::round(hz);
+    return float(1./rounded)==step?rounded:hz;
+}
+}
+double ActionTape::duration() const {return double(size())/sourceRate(step_);}
+bool ActionTape::applyAtTick(uint64_t tick,unsigned tickRate,ActionMap& map) const {
+    if(tickRate==0) throw std::invalid_argument("Zero playback rate");
+    for(auto& e:map.entries_) e.second.action={};
+    auto rate=sourceRate(step_);
+    auto start=double(tick)*rate/tickRate;
+    if(start>=double(size())) return false;
+    auto end=(double(tick)+1.)*rate/tickRate;
+    size_t first=size_t(std::ceil(start));
+    size_t last=end>=double(size())?size():size_t(std::ceil(end));
+    if(last==0) return false;
+    if(first>=last) {
+        apply(last-1,map);
+        for(auto& e:map.entries_) e.second.action.pressed=e.second.action.released=false;
+        return true;
+    }
+    auto run=std::upper_bound(runs_.begin(),runs_.end(),first,[](size_t t,const Run& r){return t<r.end;});
+    for(;;++run) {
+        for(size_t i=0;i<names_.size();++i) {
+            auto& dst=map.entries_.try_emplace(names_[i],ActionMap::Entry{{},{},.5f}).first->second.action;
+            auto v=run->actions[i];
+            dst={v.value,v.down,dst.pressed||v.pressed,dst.released||v.released};
+        }
+        if(run->end>=last) break;
+    }
+    return true;
+}
+void ActionTape::save(const std::filesystem::path& file) const {
+    Json rows=Json::array();
+    for(auto& r:runs_) {
+        Json values=Json::array();
+        for(auto a:r.actions) {
+            values.push_back(a.value);
+            values.push_back(int(a.down)+2*int(a.pressed)+4*int(a.released));
+        }
+        rows.push_back({r.end,std::move(values)});
+    }
+    SaveFile{}.save(file,{{"seed",seed_},{"step",step_},{"names",names_},{"runs",std::move(rows)}});
+}
+ActionTape ActionTape::load(const std::filesystem::path& file) {
+    auto j=SaveFile{}.load(file);
+    if(!j.at("seed").is_number_unsigned() || j.at("seed").get<uint64_t>()>UINT32_MAX ||
+       !j.at("step").is_number()) throw std::invalid_argument("Invalid recording header");
+    ActionTape result(j.at("seed"),j.at("step"));
+    result.names_=j.at("names").get<std::vector<std::string>>();
+    auto& names=result.names_;
+    if(!j.at("runs").is_array() || names.size()>512 || (!names.empty() && names.front().empty()) ||
+       !std::is_sorted(names.begin(),names.end()) || std::adjacent_find(names.begin(),names.end())!=names.end())
+        throw std::invalid_argument("Invalid recording channels");
+    for(auto& r:j.at("runs")) {
+        // Playback converts adjacent ticks to double precision. Reject a
+        // position that cannot be represented exactly before narrowing it.
+        if(!r.is_array() || r.size()!=2 || !r.at(0).is_number_unsigned() ||
+           r.at(0).get<uint64_t>()>std::min<uint64_t>(SIZE_MAX,(uint64_t(1)<<53)-1))
+            throw std::invalid_argument("Invalid recording position");
+        Run row{r.at(0).get<size_t>(),{}};
+        auto& v=r.at(1);
+        if(row.end<=result.size() || !v.is_array() ||
+           v.size()!=2*names.size() || names.empty()) throw std::invalid_argument("Invalid recording run");
+        for(size_t i=0;i<v.size();i+=2) {
+            if(!v.at(i).is_number() || !v.at(i+1).is_number_unsigned() || v.at(i+1).get<uint64_t>()>7)
+                throw std::invalid_argument("Invalid recorded input");
+            float x=v.at(i);int bits=v.at(i+1);
+            if(!(std::abs(x)<=1)) throw std::invalid_argument("Invalid recorded input");
+            row.actions.push_back({x,bool(bits&1),bool(bits&2),bool(bits&4)});
+        }
+        result.runs_.push_back(std::move(row));
+    }
+    return result;
 }
 } // namespace px

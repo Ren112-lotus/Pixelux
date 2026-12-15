@@ -1,0 +1,57 @@
+#include "check.hpp"
+#include <pixelux/audio.hpp>
+using namespace px;
+int main(){return test::run([]{
+    std::array<AcousticWall,2> walls{{{{2,0,1,10},.5f},{{6,0,1,10},.5f}}};
+    CHECK(obstruction({0,5},{8,5},walls)==.75f);
+    CHECK(obstruction({8,5},{0,5},walls)==.75f);
+    CHECK(obstruction({0,15},{8,15},walls)==0);
+    AmbientZone zone{{0,0,10,10},20};
+    CHECK(zone.weight({5,5})==1 && zone.weight({20,5})==.5f && zone.weight({30,5})==0);
+    Audio a(2);
+    auto source=std::make_shared<Sound>(Sound::tone(9000,.5f,.3f));
+    auto id=a.play(source,{.loop=true});
+    std::vector<float> block(4800);
+    a.mix(block);
+    float original=a.meter().rms;
+    a.filter(id,1);
+    a.mix(block);a.mix(block);
+    CHECK(a.meter().rms<original*.02f);
+    a.filter(id,0);a.mix(block);a.mix(block);
+    CHECK(test::near(original,a.meter().rms,.001f));
+    auto other=a.crossfade(id,source,.1f);
+    CHECK(other && a.playing(id));
+    CHECK(!a.crossfade(other,source,.3f));
+    a.mix(block);CHECK(a.playing(id)&&a.playing(other));
+    a.mix(block);CHECK(!a.playing(id)&&a.playing(other));
+    test::Sandbox temp("music");
+    source->saveWav(temp.path/"loop.wav");
+    auto stream=a.crossfade(other,temp.path/"loop.wav",.01f);a.mix(block);
+    CHECK(stream && a.playing(stream) && !a.playing(other));
+    a.stopAll();
+    std::array<std::shared_ptr<const Sound>,2> clips{source,source};
+    auto handles=a.stems(clips,std::array{1.f,0.f});
+    CHECK(handles.size()==2 && a.stems(clips,std::array{1.f,1.f}).empty());
+    a.mix(block);CHECK(test::near(original,a.meter().rms));
+    a.gain(handles[1],1);a.mix(block);
+    CHECK(test::near(2*original,a.meter().rms) && a.meter().voices==2);
+    a.master(4);a.mix(block);CHECK(a.meter().clipped>0);
+    a.stopAll();a.master(1);
+    auto impulse=std::make_shared<Sound>();impulse->stereo={.8f,.8f};
+    a.room(Room::cave());a.play(impulse,{.reverb=1});
+    std::vector<float> response(48000*2);
+    a.mix(response);
+    CHECK(test::near(response.front(),.8f));
+    auto first=std::find_if(response.begin()+2,response.end(),[](float v){return std::abs(v)>1e-6f;});
+    CHECK(first-response.begin()>=2*3400 && first-response.begin()<2*3500);
+    CHECK(a.meter().left>0 && a.meter().right>0);
+    a.mix(block);CHECK(a.meter().rms>0);
+    a.stopAll();a.mix(block);CHECK(!a.meter().rms);
+    a.room(Room::cave());a.play(impulse,{.reverb=1});
+    std::vector<float> split(response.size());
+    for(size_t i=0;i<split.size();i+=320) a.mix(std::span(split).subspan(i,320));
+    CHECK(split==response);
+    REJECTS(a.room({.wet=2}));
+    REJECTS(a.filter(id,-1));
+    REJECTS(a.stems(clips,std::array{1.f}));
+});}

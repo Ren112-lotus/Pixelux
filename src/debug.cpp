@@ -41,12 +41,19 @@ FrameSummary Profiler::summary() const {
 void Profiler::saveCsv(const std::filesystem::path& path) const {
     std::ofstream out;out.exceptions(std::ios::badbit|std::ios::failbit);
     out.open(path);out.imbue(std::locale::classic());
-    out<<"frame,update_ms,draw_ms,record_ms,gpu_ms,secondary_ms,sprites_ms,lighting_ms,indirect_ms,post_ms,present_ms,allocated_bytes,uploaded_bytes,submitted,visible,active_tiles,dispatches\n";
+    out<<"frame,update_ms,draw_ms,record_ms,gpu_ms,secondary_ms,sprites_ms,lighting_ms,indirect_ms,post_ms,present_ms,allocated_bytes,uploaded_bytes,submitted,visible,active_tiles,dispatches,reused_surfaces,reused_fields"
+       <<",tick,update_steps,dropped_seconds,active_emitters,active_particles,restarted_emitters,overlay_regions,scheduled_stages";
+    for(unsigned i=0;i<renderStageCount;++i) out<<",dispatch_"<<stageName(RenderStage(i));
+    out<<'\n';
     for(auto& f:history_) {
         auto& g=f.gpu;
         out<<f.frame<<','<<f.updateMs<<','<<f.drawMs<<','<<f.recordMs<<','<<f.gpuMs<<','
            <<g.secondary<<','<<g.sprites<<','<<g.lighting<<','<<g.indirect<<','<<g.post<<','<<g.present<<','
-           <<f.allocatedBytes<<','<<f.uploadedBytes<<','<<f.submitted<<','<<f.visible<<','<<f.activeTiles<<','<<f.dispatches<<'\n';
+           <<f.allocatedBytes<<','<<f.uploadedBytes<<','<<f.submitted<<','<<f.visible<<','<<f.activeTiles<<','<<f.dispatches<<','<<f.reusedSurfaces<<','<<f.reusedFields
+           <<','<<f.tick<<','<<f.updateSteps<<','<<f.droppedSeconds<<','<<f.activeEmitters<<','<<f.activeParticles
+           <<','<<f.restartedEmitters<<','<<f.overlayRegions<<','<<f.scheduledStages;
+        for(auto count:f.stageDispatches) out<<','<<count;
+        out<<'\n';
     }
     out.close();
 }
@@ -84,11 +91,37 @@ std::string DebugOverlay::execute(std::string_view line,World* world,Assets* ass
     auto op=line.substr(0,n),args=n==line.npos?std::string_view{}:line.substr(n+1);
     auto run=[&]() -> std::string {
         if(op=="help") {
-            std::string result="stats  entities  select NAME  move X Y  assets  clear";
+            std::string result="stats [passes|effects|clock]  entities  select NAME  move X Y  assets  clear";
             for(auto& [name,fn]:commands_) result+="  "+name;
             return result;
         }
-        if(op=="stats") return usage(profiler.summary());
+        if(op=="stats") {
+            if(args.empty()) return usage(profiler.summary());
+            if(profiler.history().empty()) return "No frame recorded";
+            const auto& s=profiler.history().back();
+            std::ostringstream line;
+            if(args=="passes") {
+                for(unsigned i=0;i<renderStageCount;++i) {
+                    auto stage=RenderStage(i);
+                    auto bits=RenderStep{stage}.bit()|RenderStep{stage,true}.bit();
+                    if(!(bits&s.scheduledStages)) continue;
+                    if(line.tellp()>52) {log(line.str());line.str("");}
+                    line<<stageName(stage)<<' '<<s.stageDispatches[i]<<"  ";
+                }
+                log(line.str());
+                return std::to_string(s.dispatches)+" compute dispatches across both views";
+            }
+            if(args=="effects") {
+                line<<s.activeParticles<<" particles  "<<s.activeEmitters<<" emitters  "
+                    <<s.restartedEmitters<<" restarted  "<<s.overlayRegions<<" UI regions";
+                return line.str();
+            }
+            if(args=="clock") {
+                line<<"Tick "<<s.tick<<"  steps "<<s.updateSteps<<"  dropped "<<ms(s.droppedSeconds*1000)<<" ms";
+                return line.str();
+            }
+            return usage(profiler.summary());
+        }
         if(op=="clear") {lines_.clear();return {};}
         if(op=="assets" && assets) {
             auto info=assets->inspect();
@@ -159,6 +192,10 @@ void DebugOverlay::draw(Canvas& c,const Input& input,World* world,Assets* assets
             auto& g=h.back().gpu;
             row("GPU   sprites "+ms(g.sprites)+"   light "+ms(g.lighting)+"   indirect "+ms(g.indirect)+
                 "   post "+ms(g.post)+"   present "+ms(g.present),rgb(0xffc26d));
+            const auto& s=h.back();
+            row("DRAW   "+std::to_string(s.dispatches)+" dispatches    "+std::to_string(s.activeParticles)+
+                " particles    "+std::to_string(s.activeEmitters)+" emitters    "+
+                std::to_string(s.overlayRegions)+" UI regions",rgb(0xb5d5f4));
         }
         std::string cpu="CPU";
         for(auto& [name,cost]:profiler.zones()) cpu+="   "+name+" "+ms(cost);

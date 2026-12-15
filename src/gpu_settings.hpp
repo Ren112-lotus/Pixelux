@@ -8,6 +8,8 @@ struct alignas(16) uvec4 { uint32_t x,y,z,w; };
 struct GpuLight { vec4 position, tint, cone, shape; uvec4 options; };
 struct GpuRipple { vec4 shape, wave; };
 struct GpuWater { vec4 bounds,motion,params,values; uvec4 colors,grid; };
+struct GpuPanel { vec4 panel,panelEffects,panelTint,panelGlow,panelShape; };
+static_assert(sizeof(GpuPanel)==80 && Frame::maxOverlayEffects==16);
 struct alignas(16) Settings {
 #include "../shaders/layout.inc"
 };
@@ -28,7 +30,6 @@ static_assert(sizeof(Params)==64 && offsetof(Params,srgb)==56);
 struct SettingsUpload {
     Settings data{};
     std::vector<uint32_t> worldData, colorData;
-    bool indirect=false, lens=false, distort=false, sort=false, history=false;
-    void prepare(const Frame& frame,float dt,bool reset,bool hasHistory,bool resetParticles);
+    void prepare(const Frame& frame,float dt,bool reset,bool hasHistory);
 };
 } // namespace px::gpu

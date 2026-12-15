@@ -1,5 +1,5 @@
 #pragma once
-#include <pixelux/pixelux.hpp>
+#include <pixelux/application.hpp>
 struct GLFWwindow;
 namespace px {
 // Owned by run(), destroyed before the window. Copies of Input can outlive it.

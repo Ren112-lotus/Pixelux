@@ -100,11 +100,13 @@ std::filesystem::path captureName() {
 } // namespace
 
 int run(Game& game,const Config& config) {
+    FixedClock clock(config.timing,config.startTime);
     Context context{};
     context.setResolution(config.resolution.w,config.resolution.h);
     context.integerScale=config.integerScale;
     context.pixelPerfect=config.pixelPerfect;
-    context.time=config.startTime;
+    context.time=clock.time();
+    context.fixedDelta=clock.fixedDelta();
     System system;
     glfwWindowHint(GLFW_CLIENT_API,GLFW_NO_API);
     glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);
@@ -121,13 +123,14 @@ int run(Game& game,const Config& config) {
     bindInput(w,context.input);
     auto uiHost=connectUI(w,context);
     Renderer renderer(w);
+    if(config.deviceReady) config.deviceReady(renderer.deviceInfo());
     std::cout<<"Pixelux / Vulkan / "<<renderer.gpu()<<std::endl;
     Frame frame;
     Rect restore{};
     Size lastSize{};
     bool lastScale=false,fullscreen=false;
-    constexpr double step=1.0/120;
-    double last=glfwGetTime(), accumulator=step;
+    double last=glfwGetTime();
+    bool first=true;
     int frames=0;
     while (!glfwWindowShouldClose(w) && !context.quit) {
         FrameStats stats{};
@@ -141,13 +144,17 @@ int run(Game& game,const Config& config) {
             continue;
         }
         double now=glfwGetTime();
-        if (frames) accumulator+=config.limitFrames>0?1./60:std::min(.1,now-last);
+        if(first) {clock.prime();first=false;}
+        else if(config.limitFrames>0) clock.advanceCapture();
+        else clock.advance(std::max(0.,now-last));
+        context.frameDelta=clock.frameDelta();
+        context.droppedSeconds=clock.droppedSeconds();
         last=now;
         cursor(w,context);
         double updateStart=glfwGetTime();
         gamepads(context.input,glfwGetWindowAttrib(w,GLFW_FOCUSED)==GLFW_TRUE);
         context.frameInput=context.input;
-        if(accumulator<step) {
+        if(!clock.ready()) {
             // Input remains queued for the next simulation tick.
             auto& snapshot=context.frameInput;
             snapshot.edge.fill(false);
@@ -159,12 +166,12 @@ int run(Game& game,const Config& config) {
             snapshot.typed.clear();
             for(auto& pad:snapshot.pads) pad.edge.fill(false);
         }
-        while (accumulator>=step) {
+        while (clock.ready() && !context.quit) {
             auto& in=context.input;
             if (config.shortcuts && in.pressed(Key::F11)) context.fullscreen=!context.fullscreen;
             if (config.shortcuts && in.pressed(Key::F12)) context.capture=captureName();
             if (config.shortcuts && !uiHost->editing && in.pressed(Key::I)) context.integerScale=!context.integerScale;
-            game.update(context,float(step));
+            game.update(context,clock.fixedDelta());
             in.edge.fill(false);
             in.repeat.fill(false);
             in.cancelled=false;
@@ -173,10 +180,13 @@ int run(Game& game,const Config& config) {
             in.clicks.fill(false);
             for(auto& pad:in.pads) pad.edge.fill(false);
             in.scroll=0;
-            context.time+=step;
-            accumulator-=step;
+            clock.consume();
+            ++stats.updateSteps;
+            context.tick=clock.tick();
+            context.time=clock.time();
         }
         if (context.quit) break;
+        context.interpolation=clock.interpolation();
         stats.updateMs=(glfwGetTime()-updateStart)*1000;
         if (fullscreen!=context.fullscreen) {
             fullscreen=context.fullscreen;
@@ -195,6 +205,8 @@ int run(Game& game,const Config& config) {
         frame.flushLayers();
         stats.drawMs=(glfwGetTime()-drawStart)*1000;
         stats.frame=uint64_t(frames);
+        stats.tick=clock.tick();
+        stats.droppedSeconds=clock.droppedSeconds();
         if (config.limitFrames && frames+1==config.limitFrames && !config.capture.empty())
             context.capture=config.capture;
         if (!renderer.present(frame,context.integerScale,context.pixelPerfect,context.capture,

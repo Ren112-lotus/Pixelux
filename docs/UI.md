@@ -1,4 +1,6 @@
-# Pixelux 7.0 UI ガイド
+# Pixelux 1.0 UI ガイド
+
+1画面で最大16か所に異なる効果を付ける手順は [領域ごとのUI効果](Pixelux15.md#領域ごとにuiの効果を変える)、従来の全体設定は [OverlayFX の設定](Pixelux12.md#カメラと-ui) を参照してください。
 
 [開発ガイド](Runtime.md) ・ [サンプル](../examples/ui_sample.hpp) ・ [アイコンと装飾枠](../examples/ui_art.hpp) ・ [操作テスト](../tests/ui_controls.cpp)
 
@@ -30,9 +32,9 @@ cmake --build build/game --parallel 8 --target PixeluxUI
 
 ## 6.0 から移行する
 
-- CMake の SDK は `find_package(Pixelux 7 CONFIG REQUIRED)` と `Pixelux::Pixelux` を使います。6.0 とは型のサイズが異なるため、ライブラリと利用側を一緒に再ビルドしてください。UI に追加ライブラリの手動設定は不要です。
+- CMake の SDK は `find_package(Pixelux 1.0 CONFIG REQUIRED)` と `Pixelux::Pixelux` を使います。以前の SDK とは型のサイズが異なるため、ライブラリと利用側を一緒に再ビルドしてください。UI に追加ライブラリの手動設定は不要です。
 - `#include <pixelux/ui.hpp>` または `<pixelux/runtime.hpp>` が入口です。`ui_design.hpp` にレイアウト、スキン、遷移、`ui_text.hpp` にフォントとリッチテキストがあります。
-- 6.0 の `begin(canvas, input)`、`button`、`slider`、`checkbox`、`field`、`scroll`、`end()` は引き続き使えます。アニメーションは経過秒数を第4引数へ渡すと描画頻度に合わせられます。省略時は 1/60 秒です。
+- 6.0 の `begin(canvas, input)`、`button`、`slider`、`checkbox`、`field`、`scroll`、`end()` は引き続き使えます。アニメーションは経過秒数を第4引数へ渡すと描画頻度に合わせられます。`draw` では `ui.begin(canvas, ctx.frameInput, {}, float(ctx.frameDelta))` と渡せます。省略時は 1/60 秒です。
 - 同じフレーム内で部品とポップアップに一意のゼロ以外の ID を割り当てます。表示順や翻訳によって ID が変わらないようにします。マスと中身が入れ替わる場合は、マスの ID と品の識別子を分けます。
 
 ## 最小の画面

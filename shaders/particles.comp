@@ -7,6 +7,14 @@ layout(std430,binding=0) buffer Population { Particle slots[]; };
 layout(std430,binding=1) readonly buffer Material { uvec4 surface[]; };
 layout(std430,binding=2) buffer Accumulation { uvec4 field[]; };
 
+struct EmitterBlock {
+    vec4 emitter,velocity,force,sprite,particleStart,particleEnd;
+    uvec4 population;
+    vec4 well,trails,clock;
+};
+layout(std430,binding=3) readonly buffer Emitters { EmitterBlock groups[]; };
+#define params groups[pc.pass]
+
 uint next(inout uint state) {
     state=state*747796405u+2891336453u;
     uint word=((state>>((state>>28u)+4u))^state)*277803737u;
@@ -19,53 +27,75 @@ vec2 jitter(inout uint state) {
     return vec2(x,y)*2.-1.;
 }
 Particle spawn(uint id,uint generation,bool warm) {
-    uint state=fx.population.y+id*1973u+generation*637u;
+    uint state=params.population.y+id*1973u+generation*637u;
     Particle a;
-    a.motion.xy=fx.emitter.xy+fx.emitter.zw*jitter(state);
-    a.motion.zw=fx.velocity.xy+fx.velocity.zw*jitter(state);
-    float life=fx.force.w*(.73+.54*unit(state));
-    float age=warm?fract(unit(state)+pc.time/life)*life:0.;
-    a.motion.xy+=(a.motion.zw+.5*age*fx.force.xy)*age;
-    a.motion.zw+=fx.force.xy*age;
+    a.motion.xy=params.emitter.xy+params.emitter.zw*jitter(state);
+    a.motion.zw=params.velocity.xy+params.velocity.zw*jitter(state);
+    float life=params.force.w*(.73+.54*unit(state));
+    float age=warm?fract(unit(state)+params.clock.x/life)*life:0.;
+    a.motion.xy+=(a.motion.zw+.5*age*params.force.xy)*age;
+    a.motion.zw+=params.force.xy*age;
     a.age=vec4(age,life,float(generation),unit(state));
     return a;
 }
 void main() {
     uint id=gl_GlobalInvocationID.x;
-    if(id>=fx.population.x) return;
+    if(id>=params.population.x) return;
     Particle a;
-    if(fx.population.w!=0u) a=spawn(id,0u,true);
+    if(params.population.w!=0u) a=spawn(id,0u,true);
     else {
         a=slots[id];
-        float dt=fx.world.y;
-        a.age.x+=dt;
-        if(a.age.x>=a.age.y) a=spawn(id,uint(a.age.z)+1u,false);
-        vec2 last=a.motion.xy;
-        vec2 curl=vec2(sin(last.y*.09+pc.time),cos(last.x*.09+pc.time*1.3));
-        a.motion.zw+=dt*(fx.force.xy+fx.force.z*curl);
-        a.motion.xy+=dt*a.motion.zw;
-        if(fx.population.z!=0u && fx.scene.x!=0u) {
-            ivec2 q=ivec2(round(a.motion.xy));
-            if(!outside(q) && (surface[indexOf(q)].z>>24)>0u) {
-                a.motion.xy=last;
-                a.motion.w=-abs(a.motion.w)*fx.sprite.w;
+        float dt=params.clock.y;
+        if(dt>0.) {
+            a.age.x+=dt;
+            if(a.age.x>=a.age.y) a=spawn(id,uint(a.age.z)+1u,false);
+            vec2 last=a.motion.xy;
+            vec2 curl=vec2(sin(last.y*.09+params.clock.x),cos(last.x*.09+params.clock.x*1.3));
+            a.motion.zw+=dt*(params.force.xy+params.force.z*curl);
+            if(params.well.z!=0. || params.well.w!=0.) {
+                vec2 delta=params.well.xy-last;
+                vec2 radial=delta*inversesqrt(dot(delta,delta)+4.);
+                a.motion.zw+=dt*(radial*params.well.z+vec2(-radial.y,radial.x)*params.well.w);
+            }
+            a.motion.zw*=exp(-dt*params.trails.x);
+            a.motion.xy+=dt*a.motion.zw;
+            if(params.population.z!=0u && fx.scene.x!=0u) {
+                ivec2 q=ivec2(round(a.motion.xy));
+                if(!outside(q) && (surface[indexOf(q)].z>>24)>0u) {
+                    a.motion.xy=last;
+                    a.motion.w=-abs(a.motion.w)*params.sprite.w;
+                }
             }
         }
     }
-    if(fx.sprite.z>=0. && a.motion.y>fx.sprite.z) {
-        a.motion.y=fx.sprite.z;
-        a.motion.w=-abs(a.motion.w)*fx.sprite.w;
+    if(params.sprite.z>=0. && a.motion.y>params.sprite.z) {
+        a.motion.y=params.sprite.z;
+        a.motion.w=-abs(a.motion.w)*params.sprite.w;
     }
     slots[id]=a;
     float t=a.age.x/max(.0001,a.age.y);
-    vec4 color=mix(fx.particleStart,fx.particleEnd,t);
-    float brightness=fx.sprite.y*(1.-t)*color.a;
-    uvec3 ink=uvec3(round(4096.*brightness*color.rgb));
-    int radius=int(floor(fx.sprite.x*.5));
+    vec4 color=mix(params.particleStart,params.particleEnd,t);
+    float brightness=params.sprite.y*(1.-t)*color.a;
+    if(params.trails.w>0.) brightness*=1.-params.trails.w*(.5+.5*cos(params.clock.x*8.+a.age.w*53.));
+    float width=mix(params.sprite.x,params.trails.z,t);
+    if(width<1.) brightness*=width;
+    vec3 energy=4096.*brightness*color.rgb;
+    int radius=int(floor(width*.5));
     ivec2 center=ivec2(round(a.motion.xy));
-    for(int y=-radius;y<=radius;y++) for(int x=-radius;x<=radius;x++) {
+    // Rasterize a tapered segment once per covered pixel. Accumulation
+    // stays bounded even if all 65,536 heads coincide.
+    vec2 tail=-a.motion.zw*min(a.age.x,params.trails.y);
+    tail=round(tail*min(1.,18./max(.0001,length(tail))));
+    ivec2 lo=min(ivec2(tail),ivec2(0))-radius,hi=max(ivec2(tail),ivec2(0))+radius;
+    float inv=1./max(1.,dot(tail,tail));
+    for(int y=lo.y;y<=hi.y;y++) for(int x=lo.x;x<=hi.x;x++) {
         ivec2 p=center+ivec2(x,y);
-        if(outside(p) || x*x+y*y>radius*radius) continue;
+        vec2 q=vec2(x,y);
+        float h=clamp(dot(q,tail)*inv,0.,1.);
+        vec2 d=q-h*tail;
+        float r=.55+float(radius)*(1.-.75*h);
+        if(outside(p) || dot(d,d)>(params.trails.y>0.?r*r:float(radius*radius))) continue;
+        uvec3 ink=uvec3(round(energy*(1.-h)*(1.-h)));
         int i=indexOf(p);
         atomicAdd(field[i].r,ink.r);
         atomicAdd(field[i].g,ink.g);

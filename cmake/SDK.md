@@ -1,6 +1,6 @@
-# Pixelux 7.0 開発用 SDK
+# Pixelux 1.0 開発用 SDK
 
-C++20、CMake 3.24 以上、Vulkan 対応の環境を用意してください。配布 ZIP の静的ライブラリは Windows x64 の w64devkit、GCC 15.2 Release 用です。ソースからインストールした場合はインストール時と互換性のあるコンパイラを使用します。
+C++20 と CMake 3.24 以上を使用します。ゲームを表示するには Vulkan 対応の環境も用意してください。配布 ZIP の静的ライブラリは Windows x64 の w64devkit、GCC 15.2 Release 用です。ソースからインストールした場合はインストール時と互換性のあるコンパイラを使用します。
 
 `PixeluxSDK` の中で PowerShell を開き、サンプルをビルドできます。
 
@@ -8,13 +8,20 @@ C++20、CMake 3.24 以上、Vulkan 対応の環境を用意してください。
 $sdk = (Get-Location).Path
 cmake -S share/Pixelux/sample -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$sdk"
 cmake --build build --parallel 4
-./build/Lantern.exe
+./build/Inspect.exe
 ```
 
-WASD でランタンを動かし、F1 で距離場、F2 で間接光、F3 で間接光のみの表示を切り替えます。1 と 2 で内部解像度、Esc で終了です。`Starter.exe` は小さな足場ゲームです。
+検査用の `Inspect` は描画処理の順番を表示します。Vulkan を外してビルドした SDK ではこの例だけを作成します。デスクトップ版には次のサンプルもあります。
+
+`./build/Lantern.exe` を実行し、WASD でランタンを動かし、F1 で距離場、F2 で間接光、F3 で間接光のみの表示を切り替えます。1 と 2 で内部解像度、Esc で終了です。`Starter.exe` は小さな足場ゲームです。
+
+`./build/PixeluxShowcase.exe` で15項目の描画を比較できます。左右キーで移動、Space で切り替え、C で左右比較します。15番では 5～8 で粒子、Shift と同じ数字でUIパネルの効果を切り替えます。素材をまとめるコマンドは `./bin/PixeluxBake.exe` です。
 
 `./build/PixeluxUI.exe` でアイテムの移動、設定、確認画面を試せます。F2 で設定画面、M でかばんを開閉します。
 
+- [1.0の機能、コンポーネント一覧、12.0からの移行](share/Pixelux/docs/Pixelux15.md)
+- [旧開発版8.0～12.0 の機能と移行手順](share/Pixelux/docs/Pixelux12.md)
+- [Astra 向け機能ガイド](share/Pixelux/docs/Astra.md)
 - [UI の実装と操作](share/Pixelux/docs/UI.md)
 - [プロジェクトの組み込み方と API](share/Pixelux/docs/Runtime.md)
 - [照明、材質、複数水面、描画グラフ](share/Pixelux/docs/GPU.md)

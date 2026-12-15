@@ -7,6 +7,20 @@ layout(std430,binding=1) readonly buffer Overlay { uint high[]; };
 layout(std430,binding=2) readonly buffer View { uint secondary[]; };
 layout(std430,binding=3) writeonly buffer Composite { uint result[]; };
 vec3 at(ivec2 p) { return unpackUnorm4x8(low[indexOf(p)]).rgb; }
+bool insideRegion(ivec2 p,vec4 bounds) {
+    vec2 local=vec2(p)-bounds.xy;
+    return all(greaterThanEqual(local,vec2(0))) && all(lessThan(local,bounds.zw));
+}
+float alphaAt(ivec2 p,ivec2 size,vec4 clip) {
+    if(clip.z>0. && !insideRegion(p,clip)) return 0.;
+    if(any(lessThan(p,ivec2(0))) || any(greaterThanEqual(p,size))) return 0.;
+    return float(high[p.x+p.y*size.x]>>24)/255.;
+}
+float opacity(ivec2 p,float amount) {
+    if(amount==0.) return 1.;
+    if(amount>=1.) return 0.;
+    return smoothstep(amount-.035,amount+.035,hash21(floor(vec2(p)/2.)));
+}
 void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     ivec2 size=ivec2(fx.outputInfo.xy);
@@ -15,8 +29,8 @@ void main() {
     vec2 uv=(vec2(p)+.5-fx.target.xy)/fx.target.zw;
     vec3 under=vec3(0);
     if(all(greaterThanEqual(uv,vec2(0))) && all(lessThan(uv,vec2(1)))) {
-        vec2 pos=uv*pc.size;
-        under=at(ivec2(pos));
+        vec2 pos=uv*pc.size+fx.subpixel.xy;
+        under=at(ivec2(floor(pos)));
         if(fx.outputInfo.z!=0u) {
             vec2 t=fract(pos-.5);
             ivec2 a=ivec2(floor(pos-.5));
@@ -26,6 +40,43 @@ void main() {
     }
     if(fx.outputInfo.w!=0u) {
         vec4 over=unpackUnorm4x8(high[i]);
+        // Composite the overlay only once. For overlaps, the last submitted
+        // matching region overrides earlier ones and the legacy effect.
+        GpuPanel style=GpuPanel(fx.panel,fx.panelEffects,fx.panelTint,fx.panelGlow,fx.panelShape);
+        vec4 clip=vec4(0);
+        for(int k=int(fx.regionInfo.x)-1;k>=0;--k) {
+            if(insideRegion(p,fx.panels[k].panel)) {
+                style=fx.panels[k];
+                clip=style.panel;
+                break;
+            }
+        }
+        if(style.panel.z<=0. || style.panel.w<=0. || insideRegion(p,style.panel)) {
+            float show=opacity(p,style.panelEffects.w);
+            if(style.panelEffects.x>0. && show>0. && all(greaterThanEqual(uv,vec2(0))) &&
+               all(lessThan(uv,vec2(1)))) {
+                vec2 pos=uv*pc.size+fx.subpixel.xy;
+                vec3 acc=vec3(0);
+                for(int y=-2;y<=2;++y) for(int x=-2;x<=2;++x) {
+                    float weight=float((3-abs(x))*(3-abs(y)));
+                    acc+=weight*at(ivec2(floor(pos+vec2(x,y)*style.panelEffects.x*.5)));
+                }
+                under=mix(under,acc/81.,show);
+            }
+            under=mix(under,style.panelTint.rgb,style.panelTint.a*show);
+            if(style.panelEffects.y>0. || style.panelEffects.z>0.) {
+                vec2 strength=vec2(0);
+                ivec2 shift=ivec2(round(style.panelShape.xy));
+                for(int k=0;k<12;++k) {
+                    float angle=float(k)*2.399963;
+                    ivec2 q=p+ivec2(round(vec2(cos(angle),sin(angle))*sqrt((k+.5)/12.)*style.panelShape.z));
+                    strength+=vec2(alphaAt(q-shift,size,clip),alphaAt(q,size,clip));
+                }
+                strength*=style.panelEffects.yz*(show/12.);
+                under=under*(1.-strength.x)+style.panelGlow.rgb*style.panelGlow.a*strength.y;
+            }
+            over*=show;
+        }
         under=under*(1.-over.a)+over.rgb;
     }
     if(fx.viewInfo.x!=0u) {

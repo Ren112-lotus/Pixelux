@@ -5,12 +5,14 @@
 #include <pixelux/vfx.hpp>
 #include <pixelux/scene.hpp>
 #include <pixelux/input.hpp>
+#include <pixelux/controller.hpp>
 #include <pixelux/stream.hpp>
 #include <pixelux/timeline.hpp>
 #include <pixelux/ui.hpp>
 #include <pixelux/ai.hpp>
 #include <pixelux/content.hpp>
 #include <pixelux/debug.hpp>
+#include <pixelux/quality.hpp>
 #ifdef PIXELUX_WITH_AUDIO
 #include <pixelux/audio.hpp>
 #endif

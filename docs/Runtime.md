@@ -1,4 +1,6 @@
-# Pixelux 7.0 開発ガイド
+# Pixelux 1.0 開発ガイド
+
+[1.0の機能と移行手順](Pixelux15.md) ・ [旧開発版8.0～12.0 の機能と移行手順](Pixelux12.md) ・ [Astra 向け機能ガイド](Astra.md)
 
 [目次](../README.md) ・ [GPU 描画](GPU.md) ・ [環境モジュール](Modules.md) ・ [性能計測](Performance.md)
 
@@ -22,7 +24,7 @@ cmake --build game --parallel 4
 ```cmake
 cmake_minimum_required(VERSION 3.24)
 project(MyGame LANGUAGES CXX)
-find_package(Pixelux 7 CONFIG REQUIRED)
+find_package(Pixelux 1.0 CONFIG REQUIRED)
 add_executable(MyGame main.cpp)
 target_link_libraries(MyGame PRIVATE Pixelux::Pixelux)
 ```
@@ -41,6 +43,7 @@ cmake --install build/game --prefix ./out/PixeluxSDK
 
 | CMake オプション | 既定値 | 有効にすると使える機能 |
 |---|---|---|
+| `PIXELUX_WITH_VULKAN` | ON | Vulkan、GLFW、Runtime、画面表示。OFF で [CPUだけのビルド](Pixelux15.md#ウィンドウを開かずに使う) |
 | `PIXELUX_WITH_AUDIO` | ON | `Audio` ・ `Sound` ・ miniaudio |
 | `PIXELUX_WITH_PHYSICS` | ON | `Physics2D` ・ Box2D ・ `TerrainCollider` |
 | `PIXELUX_WITH_LUA` | ON | `Script` ・ Lua 5.4 |
@@ -51,7 +54,7 @@ cmake --install build/game --prefix ./out/PixeluxSDK
 | `BUILD_TESTING` | 単体ビルド時 ON | CTest のユニットテスト |
 | `PIXELUX_TEST_VULKAN` | OFF | GPU の実画素検査と描画例の再生検査 |
 
-`#include <pixelux/runtime.hpp>` でゲーム側の主な API をまとめて使えます。環境モジュールの一括ヘッダーは `<pixelux/modules.hpp>` です。ビルド時間を短縮したければファイルごとに個別のヘッダーを選べます。SDK では必要な機能を `find_package(Pixelux 7 CONFIG REQUIRED COMPONENTS Audio Physics Lua Terrain)` のように指定することもできます。
+`#include <pixelux/runtime.hpp>` でゲーム側の主な API をまとめて使えます。環境モジュールの一括ヘッダーは `<pixelux/modules.hpp>` です。ビルド時間を短縮したければファイルごとに個別のヘッダーを選べます。SDK では必要な機能を `find_package(Pixelux 1.0 CONFIG REQUIRED COMPONENTS Audio Physics Lua Terrain)` のように指定することもできます。
 
 ## シーンと更新順
 
@@ -93,7 +96,7 @@ int main() {
 }
 ```
 
-- 更新は 120 Hz の固定刻みです。描画1回の間に更新が複数回実行される場合と、更新を挟まない場合があります。`Config::limitFrames` を正の値にすると、初回は1ステップ、その後は描画ごとに 1/60 秒ずつ進めます。
+- 更新は `Config::timing.tickRate` で決めた固定刻みです。既定は120 Hzです。描画1回の間に更新が複数回実行される場合と、更新を挟まない場合があります。`Config::limitFrames` を正の値にすると、初回は1ステップ、その後は描画ごとに `1 / captureRate` 秒ずつ進めます。既定は 1/60 秒です。描画時に `Context::interpolation` で残りの割合、`frameDelta` で描画間隔を取得できます。
 - `Director` は素材を公開し、キュー先頭の遷移を1件処理します。最上位の `Scene::update`、遅延操作、`Systems` の順で進めます。システムは phase の小さい順、同値なら登録順です。各処理の終了後に `World::flush`、全システムの後にイベント配信と再度の `flush` を行います。
 - `push` は現在のシーンを停止し、`pop` は元のシーンを再開します。`replace` で差し替え、`transparent=true` で下のシーンも描画します。シーンを跨いで残すデータには `Director::persistent` を使えます。
 - `load(factory)` はワーカーでシーンを構築します。`enter` はメインスレッドで呼ばれます。準備中は既存のシーンが動き、生成失敗時は `loadError()` にエラーが残ります。コールバック内での遷移要求は次の更新境界から処理されます。
@@ -122,7 +125,7 @@ void install(px::Scene& room) {
 
 ## 入力、UI、文字
 
-[7.0 の UI ガイド](UI.md) ・ [旅のかばん](../examples/ui_sample.hpp) ・ [操作テスト](../tests/ui_controls.cpp)
+[UI ガイド](UI.md) ・ [旅のかばん](../examples/ui_sample.hpp) ・ [操作テスト](../tests/ui_controls.cpp)
 
 - `ActionMap` はキーボード、マウス、ホイール、最大4台のゲームパッドのボタン・軸を統合します。複数のバインドを加算して −1 ～ 1 に制限し、`pressed`、`released`、`down`、`value` を返します。`save` と `load` で割り当てを JSON に保存・復元します。
 - `Context::input` は固定更新、`Context::frameInput` は描画時の UI 用です。I、F11、F12 の組み込み操作は `Config::shortcuts=false` で無効になります。
@@ -290,6 +293,8 @@ end
 Lua と C++ の間では JSON 化できるスカラー、文字列、配列、オブジェクトを渡します。配列は1から始まる連続した整数キー、オブジェクトは文字列キーです。空のテーブルはオブジェクトになります。Lua の `nil` はテーブル中の項目を取り除きます。命令数制限は既定で1回の呼び出しにつき50万命令です。VM のメモリやネイティブ関数の時間は制限しません。自分で管理するスクリプトを対象にしてください。
 
 ## 検証用の入口
+
+- [公開 API](../tests/api.cpp) ・ [入力記録と固定更新](../tests/timing.cpp) ・ [12.0データの互換性](../tests/legacy_data.cpp) ・ [GPUの複数領域](../tests/regions.cpp)
 
 - [ECS・非同期素材・シーン・保存](../tests/runtime.cpp) ・ [マップ読込](../tests/tiles.cpp) ・ [大規模マップと保存の再試行](../tests/stream.cpp)
 - [物理と入力](../tests/physics.cpp) ・ [アニメーションと時間制御](../tests/animation.cpp) ・ [UI](../tests/ui.cpp) ・ [AI](../tests/ai.cpp)

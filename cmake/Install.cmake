@@ -1,38 +1,42 @@
 include(CMakePackageConfigHelpers)
-set(sdk_targets pixelux pixelux_deps glfw)
-set_target_properties(pixelux PROPERTIES EXPORT_NAME Pixelux)
-foreach(target IN ITEMS pixelux_box pixelux_lua pixelux_sound)
-  if(TARGET ${target})
-    list(APPEND sdk_targets ${target})
-  endif()
-endforeach()
-if(PIXELUX_BUILD_MODULES)
-  list(APPEND sdk_targets pixelux_modules pixelux_terrain pixelux_fluid pixelux_matter pixelux_nature pixelux_procedural)
-  set_target_properties(pixelux_modules PROPERTIES EXPORT_NAME Modules)
-endif()
-
 set(configdir "${CMAKE_INSTALL_LIBDIR}/cmake/Pixelux")
 set(sharedir "${CMAKE_INSTALL_DATADIR}/Pixelux")
-install(TARGETS ${sdk_targets} EXPORT PixeluxTargets
+install(TARGETS ${px_sdk_targets} EXPORT PixeluxTargets
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(EXPORT PixeluxTargets NAMESPACE Pixelux:: DESTINATION "${configdir}")
 install(DIRECTORY include/pixelux "${px_json_SOURCE_DIR}/include/nlohmann" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 install(FILES cmake/SDK.md DESTINATION . RENAME README.md)
+if(TARGET PixeluxBake)
+  install(TARGETS PixeluxBake RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+endif()
 install(DIRECTORY shaders DESTINATION "${sharedir}" PATTERN "*.spv" EXCLUDE)
 install(FILES shaders/channel.comp.spv DESTINATION "${sharedir}/shaders")
-install(FILES examples/runtime.cpp examples/starter.cpp cmake/sample/CMakeLists.txt DESTINATION "${sharedir}/sample")
+install(FILES examples/runtime.cpp examples/starter.cpp cmake/sample/inspect.cpp cmake/sample/CMakeLists.txt DESTINATION "${sharedir}/sample")
 install(DIRECTORY examples DESTINATION "${sharedir}" FILES_MATCHING PATTERN "*.cpp" PATTERN "*.hpp" PATTERN "*.inc")
 install(DIRECTORY tests DESTINATION "${sharedir}" FILES_MATCHING PATTERN "*.cpp" PATTERN "*.hpp")
-install(FILES src/canvas.cpp src/composite.cpp src/gpu_settings.cpp src/graph.cpp DESTINATION "${sharedir}/src")
-install(FILES tools/benchmark.cpp tools/catalogue.ps1 DESTINATION "${sharedir}/tools")
-install(FILES docs/Runtime.md docs/Rendering.md docs/GPU.md docs/Performance.md docs/Modules.md
-              docs/UI.md docs/UI.png docs/UI-settings.png docs/UI-modal.png
+install(DIRECTORY tests/fixtures DESTINATION "${sharedir}/tests")
+install(FILES src/canvas.cpp src/frame.cpp src/composite.cpp src/gpu_settings.cpp src/gpu_settings.hpp src/gpu_emitters.hpp
+              src/graph.cpp src/pipeline.cpp src/renderer.cpp DESTINATION "${sharedir}/src")
+install(FILES tools/benchmark.cpp tools/bake.cpp tools/catalogue.ps1 DESTINATION "${sharedir}/tools")
+foreach(guide IN ITEMS Runtime Rendering GPU Performance Modules Pixelux12 Pixelux15 UI Astra)
+  set(path "${CMAKE_CURRENT_SOURCE_DIR}/docs/${guide}.md")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+  file(READ "${path}" text)
+  string(REPLACE "](../include/pixelux/" "](../../../${CMAKE_INSTALL_INCLUDEDIR}/pixelux/" text "${text}")
+  string(REPLACE "[★19項目の動画](PixeluxGallery.mp4)" "★19項目の動画は完全版に収録" text "${text}")
+  string(REPLACE "[ビルド手順](../README.md#ソースからビルド)" "[SDK のビルド手順](../../../README.md)" text "${text}")
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/docs/${guide}.md" CONTENT "@text@" @ONLY)
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/docs/${guide}.md" DESTINATION "${sharedir}/docs")
+endforeach()
+install(FILES docs/Showcase.png docs/Optics.png docs/FourLights.png docs/LumenLake.png
+              docs/UI.png docs/UI-settings.png docs/UI-modal.png
               docs/BlueNoise.png docs/DualResolution.png docs/Shadow.png
               docs/performance-480.csv docs/performance-960.csv docs/comparison.csv DESTINATION "${sharedir}/docs")
 # Keep the SDK reference self-contained without embedding the large gallery or videos.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/docs/Effects.md" reference)
+string(REPLACE "](../include/pixelux/" "](../../../${CMAKE_INSTALL_INCLUDEDIR}/pixelux/" reference "${reference}")
 string(FIND "${reference}" "## 優先項目" section)
 if(section GREATER_EQUAL 0)
   string(SUBSTRING "${reference}" ${section} -1 reference)
@@ -41,13 +45,30 @@ string(REGEX REPLACE "\\[([^]]+)\\]\\(../dist/Pixelux-Effects.html#[0-9]+\\)" "\
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Effects.md" CONTENT "# Pixelux @PROJECT_VERSION@\n\n@reference@" @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/Effects.md" DESTINATION "${sharedir}/docs")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/SDK-index.md" CONTENT
-  "# Pixelux @PROJECT_VERSION@\n\n[SDK](../../README.md) ・ [開発ガイド](docs/Runtime.md) ・ [UI](docs/UI.md) ・ [描画](docs/GPU.md) ・ [154項目](docs/Effects.md)\n" @ONLY)
+  "# Pixelux @PROJECT_VERSION@\n\n[SDK](../../README.md) ・ [1.0 の機能と移行手順](docs/Pixelux15.md) ・ [12.0 の機能](docs/Pixelux12.md) ・ [開発ガイド](docs/Runtime.md) ・ [UI](docs/UI.md) ・ [描画](docs/GPU.md) ・ [154項目](docs/Effects.md)\n" @ONLY)
+install(DIRECTORY docs/astra DESTINATION "${sharedir}/docs")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/SDK-index.md" DESTINATION "${sharedir}" RENAME README.md)
 
 configure_package_config_file(cmake/PixeluxConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/PixeluxConfig.cmake"
   INSTALL_DESTINATION "${configdir}")
+# Start with the standard package-version checks, including ranges, EXACT
+# and pointer size. Add the lower bound of our tested source compatibility.
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/PixeluxConfigVersion.cmake"
-  COMPATIBILITY SameMajorVersion)
+  COMPATIBILITY AnyNewerVersion)
+file(APPEND "${CMAKE_CURRENT_BINARY_DIR}/PixeluxConfigVersion.cmake" [=[
+if(NOT "${PACKAGE_FIND_VERSION}" STREQUAL "" AND PACKAGE_FIND_VERSION VERSION_LESS "1.0.0")
+  set(PACKAGE_VERSION_COMPATIBLE FALSE)
+elseif(PACKAGE_FIND_VERSION VERSION_GREATER_EQUAL "12" AND
+       PACKAGE_FIND_VERSION VERSION_LESS_EQUAL "15.0.0")
+  # Preserve pre-release consumers without advertising a false exact version.
+  if(NOT PACKAGE_FIND_VERSION_RANGE OR
+     PACKAGE_FIND_VERSION_MAX VERSION_GREATER "15.0.0" OR
+     (PACKAGE_FIND_VERSION_RANGE_MAX STREQUAL "INCLUDE" AND
+      PACKAGE_FIND_VERSION_MAX VERSION_EQUAL "15.0.0"))
+    set(PACKAGE_VERSION_COMPATIBLE TRUE)
+  endif()
+endif()
+]=])
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/PixeluxConfig.cmake"
               "${CMAKE_CURRENT_BINARY_DIR}/PixeluxConfigVersion.cmake" DESTINATION "${configdir}")
 
@@ -58,11 +79,13 @@ function(px_notice name file)
   configure_file("${file}" "${notices}/${name}.txt" COPYONLY)
   install(FILES "${notices}/${name}.txt" DESTINATION "${sharedir}/licenses")
 endfunction()
+if(PIXELUX_WITH_VULKAN)
 px_notice(GLFW "${glfw_SOURCE_DIR}/LICENSE.md")
 px_notice(volk "${vkloader_SOURCE_DIR}/LICENSE.md")
 px_notice(Vulkan-Headers "${headers_SOURCE_DIR}/LICENSE.md")
 px_notice(Vulkan-Headers-MIT "${headers_SOURCE_DIR}/LICENSES/MIT.txt")
 px_notice(Vulkan-Headers-Apache-2.0 "${headers_SOURCE_DIR}/LICENSES/Apache-2.0.txt")
+endif()
 px_notice(LodePNG "${pngcodec_SOURCE_DIR}/LICENSE")
 px_notice(stb "${px_stb_SOURCE_DIR}/LICENSE")
 px_notice(nlohmann-json "${px_json_SOURCE_DIR}/LICENSE.MIT")

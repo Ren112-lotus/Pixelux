@@ -209,7 +209,7 @@ void distance(Art& a,Scenery& cache,bool reflect) {
     shore(a);
     a.layer(.045f);
     if (reflect && a.Y(horizon)>0 && a.Y(horizon)<a.c.height())
-        a.f.reflect({a.Y(horizon),a.tone(0x173565,0x64305d,0x166b83),.39f,.96f,float(a.X(139)),
+        a.f.reflect(a.customWater?*a.customWater:Water{a.Y(horizon),a.tone(0x173565,0x64305d,0x166b83),.39f,.96f,float(a.X(139)),
                      a.tone(0xffca91,0xffb251,0xfff0a8)});
 }
 } // namespace lake

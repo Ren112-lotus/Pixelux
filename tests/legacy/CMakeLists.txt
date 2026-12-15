@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.24)
+project(PixeluxLegacy LANGUAGES CXX)
+find_package(Pixelux 12 CONFIG REQUIRED)
+add_executable(Legacy legacy.cpp)
+target_link_libraries(Legacy PRIVATE Pixelux::Pixelux)

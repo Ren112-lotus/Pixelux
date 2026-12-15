@@ -2,6 +2,7 @@
 #include <atomic>
 #include <chrono>
 #include <fstream>
+#include <limits>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -11,6 +12,13 @@
 
 namespace px {
 namespace {
+void validateSave(const Json& value,unsigned depth) {
+    if(depth>256) throw std::length_error("Save nesting exceeds the reader limit");
+    if(value.is_discarded() || value.is_binary() ||
+       (value.is_number_float() && !std::isfinite(value.get<double>())))
+        throw std::invalid_argument("Save data must round-trip as JSON");
+    if(value.is_structured()) for(const auto& child:value) validateSave(child,depth+1);
+}
 uint32_t checksum(std::string_view bytes) {
     uint32_t crc=0xffffffffu;
     for(unsigned char c:bytes) {
@@ -33,9 +41,10 @@ Json readJson(const std::filesystem::path& file,size_t maxBytes) {
         return true;
     });
 }
-void writeJson(const std::filesystem::path& file,const Json& data) {
+static void writeChecked(const std::filesystem::path& file,const Json& data,size_t limit) {
     if(file.empty() || file.filename().empty()) throw std::invalid_argument("Empty save path");
     auto contents=data.dump(2);
+    if(contents.size()>limit) throw std::length_error("Serialized JSON exceeds read limit");
     if(!file.parent_path().empty()) std::filesystem::create_directories(file.parent_path());
     static std::atomic_uint64_t serial{0};
     auto tmp=file;
@@ -59,6 +68,9 @@ void writeJson(const std::filesystem::path& file,const Json& data) {
         throw;
     }
 }
+void writeJson(const std::filesystem::path& file,const Json& data) {
+    writeChecked(file,data,std::numeric_limits<size_t>::max());
+}
 void to_json(Json& j,const Vec2& v) { j=Json::array({v.x,v.y}); }
 void from_json(const Json& j,Vec2& v) {
     if(!j.is_array() || j.size()!=2) throw std::invalid_argument("Expected [x,y]");
@@ -80,10 +92,11 @@ void SaveFile::migrate(uint32_t from,Migration next) {
     migrations_[from]=std::move(next);
 }
 void SaveFile::save(const std::filesystem::path& path,const Json& value) const {
+    validateSave(value,1);
     Json packet={{"version",version_},{"data",value}};
     auto bytes=packet.dump();
     packet["crc32"]=checksum(bytes);
-    writeJson(path,packet);
+    writeChecked(path,packet,64u*1024*1024);
 }
 Json SaveFile::load(const std::filesystem::path& path) const {
     auto packet=readJson(path);

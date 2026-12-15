@@ -1,11 +1,21 @@
-# Pixelux 7.0
+# Pixelux 1.0.0
 
-C++20 と Vulkan で作る、ドット絵向けの 2D ゲームエンジンです。ドットの密度をプレイ中に変更でき、低解像度の世界に高解像度の UI を重ねられます。ゲームは C++ から組み立て、必要に応じて Lua、物理、音声、自然環境のシミュレーションを組み合わせます。
+開発版15.0.0までの機能をまとめ、ここから正式版の番号を1.0.0として扱います。以降、資料に残る8～15のバージョン番号は正式版以前の開発履歴を示します。
+
+C++20 と Vulkan で作る、ドット絵向けの 2D ゲームエンジンです。ドットの細かさをプレイ中に変え、低解像度の風景に高解像度の UI を重ねられます。間接光、ガラスや氷の屈折、霧や雲、水面、色調をゲームから制御できます。エディタは不要です。
+
+![月明かりの湖と灯りのともる家。下部でエフェクトを選択](docs/Showcase.png)
+
+**まずは `PixeluxShowcase.exe` を起動してください。** 左右キーで15項目を選び、Space で切り替え、C で左右を比較できます。境界線はドラッグできます。1～4 で内部解像度を変更し、H で操作表示を隠せます。ソースからは PowerShell で `./tools/build.ps1 -Showcase` を実行します。
+
+**15番「四つの光」** は最初の画面から左キー1回で開けます。5～8 で蛍・火の粉・雪・魔法を個別に切り替え、Shift と同じ数字で4つのパネルの効果を切り替えます。[画面例](docs/FourLights.png) ・ [1.0のAPIと移行手順](docs/Pixelux15.md)
 
 ## 使い始める
 
 | 目的 | 入口 |
 |---|---|
+| 旧開発版12.0から1.0へ移行する | [更新とリプレイ、ライブラリ選択、Vulkan描画順、互換性](docs/Pixelux15.md) ・ [CMakeターゲット一覧](cmake/Components.cmake) |
+| 旧開発版8.0～12.0 の機能を使う | [描画・音響・素材・操作・最適化のガイド](docs/Pixelux12.md) ・ [比較デモ](examples/showcase.cpp) |
 | Astra で使える機能を探す | [Astra 向け機能ガイド](docs/Astra.md) ・ 場面別の組み合わせ、対応 API、ゲーム側で決めること |
 | ゲームの UI を組み立てる | [UI ガイド](docs/UI.md) ・ [旅のかばんの実装](examples/ui_sample.hpp) ・ [アイコンと装飾枠](examples/ui_art.hpp) |
 | 新しいゲームを作る | [開発ガイド](docs/Runtime.md) ・ [インストール用の CMake サンプル](cmake/sample/CMakeLists.txt) ・ [新しい API の使用例](examples/runtime.cpp) |
@@ -17,10 +27,10 @@ C++20 と Vulkan で作る、ドット絵向けの 2D ゲームエンジンで�
 ### 配布物
 
 - [完全版](dist/Pixelux-Complete.zip) にはソース、依存ライブラリ9件の原本、コンパイル済み SPIR-V、実行ファイル、開発用 SDK と検証用データが入っています。C++20 コンパイラと CMake があればオフラインでもビルドできます。
-- [Windows x64 実行版](dist/Pixelux-Windows-x64.zip) には比較用ギャラリー、湖のゲーム、UI サンプル、2つの小さな使用例、計測用コマンドが入っています。
+- [Windows x64 実行版](dist/Pixelux-Windows-x64.zip) には新しい比較デモ、154項目のギャラリー、湖のゲーム、UI サンプル、2つの小さな使用例、素材ツールと計測用コマンドが入っています。
 - [MinGW x64 開発用 SDK](dist/Pixelux-SDK-MinGW-x64.zip) は GCC 15.2 の w64devkit でビルドした静的ライブラリです。完全版の `dist` にも同じ ZIP を収録しています。別のコンパイラを使う場合は完全版から `cmake --install` で生成してください。
 
-### 7.0 の UI を試す
+### UI を試す
 
 ![月明かりの湖に重ねた旅のかばん。左にアイテム一覧、右に結晶の説明と登録ボタン](docs/UI.png)
 
@@ -162,6 +172,8 @@ ctest --test-dir build/game --output-on-failure
 
 `./tools/sdk.ps1` は既定の Release ビルドから MinGW 用 SDK を生成します。一般的な CMake インストール方法や最小構成については [開発ガイド](docs/Runtime.md) を参照してください。
 
+`./tools/complete.ps1` の実行後に `./tools/verify-release.ps1` を実行すると、3種類の ZIP のハッシュ検査、展開した SDK のサンプルビルド、実行版との PNG の照合、12.0形式のデータとの照合、軽量なVulkan版とウィンドウ不要のCPU版の再ビルド、公開ヘッダーと移行ガイドのコンパイル、SDKのバージョン・コンポーネント検査を行えます。検証用のファイルは `build/verify-*` に残ります。
+
 ## 自分のゲームを作る
 
 [最小のゲーム例](examples/starter.cpp) は外部素材なしで動きます。[PixeluxStarter.exe](dist/Pixelux/PixeluxStarter.exe) で A / D と Space を使って足場を登れます。スプライトを PNG に差し替える場合は `px::Sprite::load("hero.png")` を使ってください。
@@ -221,8 +233,10 @@ int main() {
 | [pixelux.hpp](include/pixelux/pixelux.hpp) | ゲームループ、入力、描画、カメラ、タイルマップ、光と水面の公開 API |
 | [gameplay.hpp](include/pixelux/gameplay.hpp) | スプライトシートのアニメーションと、タイル境界を順に検査する矩形衝突判定 |
 | [canvas.cpp](src/canvas.cpp) | クリッピング、アルファ合成、図形、PNG 読み書き、反転・拡縮描画 |
-| [engine.cpp](src/engine.cpp) | 120 Hz 固定更新、キー押下と長押し、マウス座標変換、画面モード |
-| [renderer.cpp](src/renderer.cpp) | Vulkan の初期化、バッファ、同期、スワップチェーン、PNG 用の読み戻し |
+| [engine.cpp](src/engine.cpp) | 固定更新（既定120 Hz）、キー押下と長押し、マウス座標変換、画面モード |
+| [time.hpp](include/pixelux/time.hpp) ・ [actions.hpp](include/pixelux/actions.hpp) | 更新周期、描画用の補間、記録と異なる周期での再生 |
+| [frame.hpp](include/pixelux/frame.hpp) ・ [pipeline.cpp](src/pipeline.cpp) | フレームの構成、描画処理の依存関係と実行順 |
+| [renderer.cpp](src/renderer.cpp) ・ [Vulkanの実装](src/vulkan) | GPUへのコマンド記録、リソースの寿命、各描画処理、PNG 用の読み戻し |
 | [composite.hpp](include/pixelux/composite.hpp) | ステンシル、マスク、ブレンド、スプライト装飾 |
 | [effects.hpp](include/pixelux/effects.hpp) | 材質、光源、波、LUT、レンズ、表示効果の設定 |
 | [vfx.hpp](include/pixelux/vfx.hpp) | 天候、昼夜、風、粒子、軌跡、稲妻、衝撃波 |

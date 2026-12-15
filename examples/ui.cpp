@@ -4,7 +4,7 @@
 int main(int argc,char** argv) try {
     satchel::Satchel demo;
     px::Config config;
-    config.title="Pixelux 7.0  /  UI";
+    config.title="Pixelux " PIXELUX_VERSION "  /  UI";
     config.window={1280,720};
     config.integerScale=false;
     for(int i=1;i<argc;++i) {

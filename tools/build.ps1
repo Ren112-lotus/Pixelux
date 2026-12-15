@@ -1,4 +1,4 @@
-param([switch]$TestVulkan, [switch]$Play, [switch]$Gallery, [switch]$UI, [ValidateRange(1,256)][int]$Jobs=8)
+param([switch]$TestVulkan, [switch]$Play, [switch]$Gallery, [switch]$UI, [switch]$Showcase, [ValidateRange(1,256)][int]$Jobs=8)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $build=Join-Path $root 'build/game'
@@ -9,6 +9,7 @@ cmake --build "$build" --parallel $Jobs
 if ($LASTEXITCODE) { throw "Compilation failed" }
 ctest --test-dir "$build" --output-on-failure
 if ($LASTEXITCODE) { throw "Test failed" }
-if ($UI) { & (Join-Path $build 'PixeluxUI.exe') }
+if ($Showcase) { & (Join-Path $build 'PixeluxShowcase.exe') }
+elseif ($UI) { & (Join-Path $build 'PixeluxUI.exe') }
 elseif ($Gallery) { & (Join-Path $build 'PixeluxGallery.exe') }
 elseif ($Play) { & (Join-Path $build 'LumenLake.exe') }

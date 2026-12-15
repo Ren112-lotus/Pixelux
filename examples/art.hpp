@@ -50,6 +50,7 @@ struct Art {
     float summer, dawn;
     float scale,offset=0,extraX=0;
     bool lockParallax=false;
+    const Water* customWater=nullptr;
     Art(Frame& frame,float clock,float camera,float warm,float sun):
         f(frame),c(frame.canvas),time(clock),cam(camera),summer(warm),dawn(sun),
         scale(c.height()/270.f) { layer(1); }

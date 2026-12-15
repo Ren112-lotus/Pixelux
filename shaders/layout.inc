@@ -64,4 +64,22 @@ GpuWater pools[16];
 uvec4 distanceField; // data offset, shadow acceleration, cascade count, probe spacing
 vec4 radiance;       // GI strength, base interval, attenuation distance, diffuse reflectance
 vec4 skyRadiance;    // RGB environment, indirect-only view
-uvec4 diagnostics;   // signed distance preview
+uvec4 diagnostics;   // signed distance preview, final material IDs, CPU material IDs
+vec4 lightArt;       // GI edge guard, saturation, direct light bands, wrap
+vec4 cloudLayers;    // strength, coverage, horizon, number of integration steps
+vec4 scattering;     // shadowed scattering, anisotropy
+vec4 cinema;         // toe, shoulder, highlight desaturation
+vec4 well;           // particle attraction center, radial and tangential acceleration
+vec4 trails;         // particle drag, trail length, end size, twinkle
+vec4 subpixel;       // camera offset in base pixels
+vec4 panel;          // overlay effect bounds in final pixels
+vec4 panelEffects;   // backdrop blur, shadow strength, glow strength, dissolve
+vec4 panelTint;
+vec4 panelGlow;
+vec4 panelShape;     // shadow offset and sampling radius
+vec4 waterDetail[17]; // unbounded water followed by regions
+vec4 coating[16];    // transmission, ior, roughness, metallic
+vec4 crystal[16];    // thickness, dispersion, frost
+vec4 absorption[16]; // transmission tint
+uvec4 regionInfo;    // number of additional UI regions
+GpuPanel panels[16];

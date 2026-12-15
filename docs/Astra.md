@@ -1,6 +1,8 @@
 # Astra 向け Pixelux 機能ガイド
 
-**Pixelux 7.0.0** は C++20 と Vulkan を使う 2D ゲームエンジンです。ドットの細かさを変えられる描画機能に加え、入力、アニメーション、物理、音声、セーブ、地形や天候のシミュレーションを備えています。Astra で作りたい場面から、使える機能とゲーム側で決めるルールを探せます。
+**Pixelux 1.0.0** は C++20 と Vulkan を使う 2D ゲームエンジンです。Astra の風景を描くときは、まず光源と材質を置き、霧や水面、色調を調整します。雲や波は描画機能だけでも動かせます。地形や生態系の状態をゲームで扱いたいときは、環境モジュールを個別に選べます。
+
+[1.0 の API と移行手順](Pixelux15.md) ・ [旧開発版8.0～12.0 の API と使用例](Pixelux12.md) ・ [15項目の比較デモ](../examples/showcase_scene.hpp) ・ [実測値](Performance.md)
 
 [場面から探す](#場面から探す) · [描画と演出](#描画と演出) · [ゲームの仕組み](#ゲームの仕組み) · [自然環境](#自然環境) · [実装例と確認方法](#実装例と確認方法)
 
@@ -11,10 +13,24 @@
 
 各画像とも **左が効果なし、右が効果あり** です。[ギャラリー](#windows-で見比べる) では境界線をドラッグして、同じ場所の変化を確認できます。
 
+## Astraで1.0を使うとき
+
+![蛍、火の粉、雪、魔法が重なる湖](FourLights.png)
+
+- **風景と光**　蛍、火の粉、雪、魔法を別々の `GpuEmitter` に設定します。`Frame::emit` のIDは画面上の位置や登録順が変わっても固定します。魔法の発生時間や開放条件はAstraで決め、開始したフレームだけ `restart=true` を渡せます。
+- **かばんや会話欄**　`Frame::overlay` に文字とアイコンを描き、枠ごとに `Frame::overlayEffect` の領域を指定します。会話欄だけをぼかしたり、選択肢の発光色だけを変更できます。
+- **制作ツール**　マップや素材の検査には `Pixelux::Assets`、`Pixelux::Tiles`、`Pixelux::Graphics` を選べます。ゲームウィンドウの生成は不要です。天候の見た目だけを描く場合は環境シミュレーションをリンクする必要もありません。
+- **動作の比較**　`PixeluxShowcase.exe --mode 15` で5～8を押すと4系統の粒子、Shiftと同じ数字でパネルの効果を切り替えられます。F1を押して `stats effects` を実行すると直前の個数が分かります。
+
 ## 場面から探す
 
 | 作りたい場面 | Pixelux で組み合わせる機能 | Astra 側で決めること |
 |---|---|---|
+| 窓越しに街を見せる、氷の中の光をぼかす | `Surface::material`、`OpticalMaterial::glass` と `ice`、法線マップ | 素材の厚さ、色、屈折の方向、背景に描くもの |
+| 雲の隙間を光が通る、舞い上がる蛍が光跡を残す | `Atmosphere`、`GpuEmitter`、`ToneMap::Cinema` | 時間帯の推移、注目させる場所、色味 |
+| 洞窟に入ると足音が響く | `MotionCursor`、`Audio::room`、`obstruction` | 接地イベント、床材ごとの音、部屋の境界 |
+| 移動床に乗り、坂に合わせて膝を曲げる | `PlatformController`、`Skeleton::solveIK`、`BlendTree` | 足の目標位置、歩行速度、次の動作への移行条件 |
+| 言語別の会話を保存し、破損時に復旧する | `Localization`、`Font::fallback`、`SaveSlots`、`AutoSave` | 会話 ID、進行フラグ、翻訳、保存のタイミング |
 | 月が映る湖を歩く | [水面反射](GPU.md#複数の水面)、波、屈折、光のにじみ | 水面の高さ、映す背景、手前に描く人物、波が起きる条件 |
 | 雨上がりの道に街灯が映る | [天候と地表](#雨上がりの道を作る例)、水たまりのマスク、複数水面 | 雨の強さ、地面の高低、反射が見える水量 |
 | 松明を持って洞窟を進む | [発光材質と影](GPU.md#発光法線遮光)、点光源、間接光、霧 | 光の色と範囲、遮光する壁、暗闇での視認ルール |
@@ -92,7 +108,7 @@ struct RainStreet {
 
 **ランタンの光を作る例**　ランタン本体の発光色と強さは `Surface::emission` と `Surface::radiance` で指定します。周囲を照らす光源を `f.light` で追加し、壁に `Surface::occlusion` を設定して光源の `Light::shadows` を有効にすると影ができます。Radiance Cascades を使う場合は `f.fx.lighting.cascades.strength` を正の値にします。画面外の発光体は追跡できず、細い壁では光が漏れる場合があります。
 
-画面ごとの上限は光源96個、水面16面、波紋16個、GPU 粒子は1エミッターで65,536個です。複数の水面は1回の `reflectRegions` にまとめます。
+画面ごとの上限は光源96個、水面16面、波紋16個、GPU 粒子は既存の `fx.particles` と追加16系統で合計65,536個です。複数の水面は1回の `reflectRegions` にまとめます。
 
 ### エフェクトを番号で探す
 
@@ -140,7 +156,7 @@ struct RainStreet {
 
 ### 実装前に確認する点
 
-- **更新と描画**　`update` は 120 Hz の固定刻みです。描画のたびに `Frame` の光源、材質、エフェクト設定などが初期化されます。時刻や波の状態はシーンに保持し、`draw` でそのフレームに必要な値を渡します。描画時の UI には `Context::frameInput` を使います。
+- **更新と描画**　`update` の既定は 120 Hz です。`Config::timing.tickRate` を変更したら、`ActionTape` も同じ間隔で初期化してください。描画のたびに `Frame` の光源、材質、エフェクト設定などが初期化されます。時刻や波の状態はシーンに保持し、`draw` でそのフレームに必要な値を渡します。描画時の UI には `Context::frameInput` を使います。
 - **素材の形式**　Aseprite は PNG と JSON を使い、アトラスへの回転格納を無効にします。Tiled は直交マップを JSON 形式の TMJ で書き出します。日本語 UI は使用フォントに必要な文字があるか `Font::supports` で確認できます。Windows では IME の未確定文字を入力欄に表示し、候補一覧は OS に任せます。
 - **保存の対象**　`Prefabs` には保存したい型を登録します。素材や剛体は永続 ID と設定から復元します。`PersistentTiles` は変更したタイルを扱い、終了前の `checkpoint()` で常駐中の変更も書き出します。削った地形の画素、植物の成長、個体の状態は別途保存方法を決めます。
 - **構成の違い**　`PIXELUX_WITH_PHYSICS`、`PIXELUX_WITH_AUDIO`、`PIXELUX_WITH_LUA` が対象機能のビルド設定です。Lua は信頼できるゲーム用スクリプトを想定しています。[導入方法と対応形式](Runtime.md) も参照してください。
@@ -176,6 +192,7 @@ struct RainStreet {
 
 | 確認したいこと | リポジトリ内の例 |
 |---|---|
+| 複数の粒子、独立したUI効果、描画順 | [四つの光](../examples/showcase_scene.hpp) ・ [画素検証](../tests/regions.cpp) ・ [描画順の検証](../tests/pipeline.cpp) |
 | アイテムの移動・確認、名前の編集、画面切り替え | [旅のかばん](../examples/ui_sample.hpp) ・ [操作テスト](../tests/ui_sample.cpp) |
 | 最小限のゲームループ、歩行とジャンプ | [足場とプレイヤー](../examples/starter.cpp) |
 | 入力、シーン、発光する物体、壁の影、描画解像度 | [ランタン](../examples/runtime.cpp) ・ [間接光の検査](../tests/radiance.cpp) |
@@ -190,7 +207,8 @@ CMake 3.24 以上、Ninja、C++20 コンパイラ、Vulkan が動く環境で、
 
 ```powershell
 cmake -S . -B build/game -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/game --parallel 8 --target PixeluxGallery PixeluxRuntime PixeluxUI
+cmake --build build/game --parallel 8 --target PixeluxShowcase PixeluxGallery PixeluxRuntime PixeluxUI
+./build/game/PixeluxShowcase.exe --mode 4 --split --capture build/astra-glass.png
 ./build/game/PixeluxGallery.exe --list --starred
 ./build/game/PixeluxGallery.exe --id 45 --clean --split --time 0.86 --capture build/astra-water.png
 ```

@@ -10,6 +10,29 @@ layout(std430,binding=3) writeonly buffer Fine { vec4 outputColor[]; };
 // Directions occupy separate planes. Each parent covers one quarter of a
 // child's angular interval, at twice the probe pitch and four times the range.
 ivec2 grid(int pitch) {return (pc.size+pitch-1)/pitch;}
+float probeVisibility(vec2 origin,ivec2 cell,int pitch) {
+    vec2 ray=min((vec2(cell)+.5)*float(pitch),vec2(pc.size)-.5)-origin;
+    float len=length(ray);
+    if(len<.65) return 1.;
+    float t=.6;
+    float through=1.;
+    // Reuse the signed distance field to cross empty pixels in one step.
+    // Transparent panes only attenuate once per continuous segment.
+    bool inside=false;
+    for(int k=0;k<24 && t<=len+.01;++k) {
+        int i=indexOf(ivec2(floor(origin+ray*(t/len))));
+        float d=uintBitsToFloat(data[fx.distanceField.x+uint(i)]);
+        if(d<0. && !inside) {
+            uint flags=data[fx.distanceField.x+uint(pc.size.x*pc.size.y+i)];
+            if((flags>>8)==0u) through*=1.-float(flags&255u)/255.;
+            if(through<.001) break;
+        }
+        inside=d<0.;
+        if(t>=len) break;
+        t=min(len,t+max(.7,d-1.42));
+    }
+    return through;
+}
 vec4 sampleCoarse(vec2 origin,int pitch,int sector) {
     ivec2 count=grid(pitch);
     vec2 uv=clamp(origin/float(pitch)-.5,vec2(0.),vec2(count-1));
@@ -17,6 +40,15 @@ vec4 sampleCoarse(vec2 origin,int pitch,int sector) {
     vec2 f=fract(uv);
     int row=sector*count.y;
     int a=(row+p.y)*count.x,b=(row+q.y)*count.x;
+    if(fx.lightArt.x>0. && uintBitsToFloat(data[fx.distanceField.x+uint(indexOf(ivec2(origin)))])<pitch*1.6) {
+        vec4 weights=vec4(1.-f.x,f.x,1.-f.x,f.x)*vec4(1.-f.y,1.-f.y,f.y,f.y);
+        vec4 vis=vec4(probeVisibility(origin,p,pitch),probeVisibility(origin,ivec2(q.x,p.y),pitch),
+                      probeVisibility(origin,ivec2(p.x,q.y),pitch),probeVisibility(origin,q,pitch));
+        weights*=mix(vec4(1.),vis,fx.lightArt.x);
+        float accepted=dot(weights,vec4(1.));
+        return (previous[a+p.x]*weights.x+previous[a+q.x]*weights.y+
+                previous[b+p.x]*weights.z+previous[b+q.x]*weights.w)/max(accepted,.12);
+    }
     return mix(mix(previous[a+p.x],previous[a+q.x],f.x),
                mix(previous[b+p.x],previous[b+q.x],f.x),f.y);
 }
@@ -56,6 +88,7 @@ void main() {
         vec3 incoming=vec3(0.);
         for(int k=0;k<4;++k) incoming+=sampleCoarse(vec2(id)+.5,base,k).rgb;
         vec3 indirect=incoming*(.25*fx.radiance.x);
+        indirect=max(vec3(0.),mix(vec3(luma(indirect)),indirect,fx.lightArt.y));
         vec3 color=hdr[i].rgb;
         if(fx.skyRadiance.w>0.) color=indirect;
         else if((data[fx.distanceField.x+uint(pc.size.x*pc.size.y+i)]>>8)==0u)

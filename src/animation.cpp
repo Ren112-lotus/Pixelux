@@ -1,4 +1,5 @@
 #include <pixelux/animation.hpp>
+#include <pixelux/frame.hpp>
 #include <pixelux/data.hpp>
 #include <fstream>
 #include <numbers>
@@ -44,6 +45,17 @@ void CameraRig::follow(Vec2 target,Size screen,float dt) {
 Camera CameraRig::camera(Size screen) const {
     if(!(zoom>0) || !std::isfinite(zoom)) throw std::invalid_argument("Invalid camera zoom");
     return {center+(shakeOffset_-Vec2{screen.w*.5f,screen.h*.5f})/zoom,zoom};
+}
+Camera CameraRig::pixelCamera(Frame& frame,Size output) const {
+    auto c=camera(frame.canvas.size());
+    if(frame.overlayImage() && frame.outputSize()!=output)
+        throw std::invalid_argument("Camera and UI output sizes must match");
+    frame.overlay(output);
+    Vec2 exact=c.origin*zoom;
+    Vec2 snapped{std::round(exact.x),std::round(exact.y)};
+    frame.fx.cameraOffset=exact-snapped;
+    c.origin=snapped/zoom;
+    return c;
 }
 Vec2 CameraRig::worldPoint(Vec2 p,Size screen) const {return camera(screen).origin+p/zoom;}
 void drawAffine(Canvas& c,const Sprite& sprite,Rect src,Affine matrix,Color tint) {

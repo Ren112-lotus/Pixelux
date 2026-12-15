@@ -4,6 +4,7 @@
 #include <optional>
 
 namespace px {
+class Frame;
 struct CameraRig {
     Vec2 center{};
     float zoom=1,response=8; // exponential tracking, 0 for an instant cut
@@ -12,6 +13,7 @@ struct CameraRig {
     void shake(float amplitude,float seconds,uint32_t seed=0);
     void follow(Vec2 target,Size screen,float dt);
     Camera camera(Size screen) const;
+    Camera pixelCamera(Frame&,Size output) const;
     Vec2 worldPoint(Vec2 screenPoint,Size screen) const;
 private:
     Vec2 shakeOffset_{};
@@ -67,10 +69,25 @@ struct Bone {
     Transform bind;
 };
 struct Keyframe { float time=0; Transform local; };
+struct MotionEvent {
+    float time=0;
+    std::string name,payload;
+};
 struct Motion {
     float duration=1;
     bool loop=true;
     std::vector<std::vector<Keyframe>> tracks;
+    std::vector<MotionEvent> events; // ascending seconds, equal times preserve insertion order
+};
+class MotionCursor {
+public:
+    void seek(const Motion&,double seconds);
+    // Positive or negative seconds. Only events crossed by this call are returned.
+    std::span<const MotionEvent> advance(const Motion&,double delta);
+    double time() const { return time_; }
+private:
+    double time_=0;
+    std::vector<MotionEvent> crossed_;
 };
 struct Attachment {
     size_t bone=0;
@@ -79,13 +96,41 @@ struct Attachment {
     Color tint=rgb(0xffffff);
 };
 using Pose=std::vector<Transform>;
+struct IKResult {
+    Vec2 tip{};
+    float error=0;
+    bool reached=false;
+};
+struct JointLimit {
+    size_t bone=0;
+    float min=-3.14159265f,max=3.14159265f;
+};
 class Skeleton {
     std::vector<Bone> bones_;
 public:
     size_t add(Bone bone);
     Pose sample(const Motion&,float seconds) const;
     Pose blend(const Pose& a,const Pose& b,float weight) const;
+    Pose layer(const Pose& base,const Pose& overlay,std::span<const float> mask,float weight=1) const;
     std::vector<Affine> matrices(const Pose&,Affine root={}) const;
+    // End effector is the origin of tip. Target is in the same space as root.
+    IKResult solveIK(Pose&,size_t tip,Vec2 target,float bend=1,float weight=1,Affine root={}) const;
+    // CCD, from the parent of tip back to the inclusive base joint.
+    IKResult solveChain(Pose&,size_t base,size_t tip,Vec2 target,std::span<const JointLimit> limits={},
+                        int iterations=12,float tolerance=.05f,Affine root={}) const;
     void draw(Canvas&,const Sprite&,std::span<const Attachment>,const Pose&,Affine root={}) const;
+};
+class BlendTree {
+public:
+    enum class Mode { Linear, Directional };
+    explicit BlendTree(Mode mode=Mode::Linear):mode_(mode) {}
+    void add(Vec2 parameter,Motion clip);
+    std::vector<float> weights(Vec2 parameter) const;
+    // phase is in cycles. Each motion samples its own duration.
+    Pose sample(const Skeleton&,Vec2 parameter,float phase) const;
+private:
+    Mode mode_;
+    struct Child {Vec2 point;Motion motion;};
+    std::vector<Child> children_;
 };
 } // namespace px

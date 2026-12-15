@@ -12,5 +12,6 @@ public:
     bool present(const Frame&, bool integerScale, bool pixelPerfect, const std::filesystem::path& capture,
                  const Readback& readback,FrameStats* stats=nullptr);
     const char* gpu() const;
+    DeviceInfo deviceInfo() const;
 };
 } // namespace px

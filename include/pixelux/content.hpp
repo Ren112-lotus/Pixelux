@@ -35,6 +35,7 @@ public:
     std::vector<uint8_t> read(std::string_view name) const;
     std::string text(std::string_view name) const;
     Sprite sprite(std::string_view name) const;
+    std::vector<std::string> keys() const;
     size_t size() const {return files_.size();}
     size_t memoryBytes() const;
 };

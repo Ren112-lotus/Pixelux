@@ -21,6 +21,7 @@ void validate(const Play& options) {
     if(unsigned(options.bus)>3) throw std::invalid_argument("Invalid audio bus");
     range(options.volume,0,16);range(options.pan,-1,1);range(options.pitch,.125f,8.f);
     range(options.range,.001f,1e15f);range(options.fadeIn,0,86400);
+    range(options.reverb,0,1);range(options.occlusion,0,1);range(options.lowpass,20,24000);
     if(options.position) point(*options.position);
 }
 class Decoder {
@@ -106,17 +107,21 @@ struct Channel {
     bool active=false,paused=false,fadeStop=false;
     double cursor=0;
     float current=0;
-    uint64_t ramp=0;
-    void volume(float target,float seconds,bool stop=false) {
+    uint64_t ramp=0,total=0;
+    float initial=0,filterL=0,filterR=0,filterAlpha=1,transmission=1;
+    bool power=false;
+    void volume(float target,float seconds,bool stop=false,bool equalPower=false) {
+        initial=current;
+        power=equalPower;
         options.volume=target;
-        ramp=uint64_t(double(rate)*seconds);
+        ramp=total=uint64_t(double(rate)*seconds);
         fadeStop=stop;
         if(!ramp) {
             current=target;
             if(stop) active=false;
         }
     }
-    void render(std::span<float> out,Vec2 listener,float mix) {
+    void render(std::span<float> out,std::span<float> send,Vec2 listener,float mix) {
         if(!active || paused) return;
         float pan=options.pan;
         if(options.position) {
@@ -126,6 +131,9 @@ struct Channel {
         }
         float left=mix*std::sqrt(1-std::max(pan,0.f));
         float right=mix*std::sqrt(1+std::min(pan,0.f));
+        float cutoff=std::min(options.lowpass,24000.f*std::pow(.025f,options.occlusion));
+        float target=cutoff>=24000?1.f:1-std::exp(-2*std::numbers::pi_v<float>*cutoff/rate);
+        float gain=1-.83f*options.occlusion;
         const float* samples=stream?stream->pcm.data():sound->stereo.data();
         uint64_t base=stream?stream->head.load(std::memory_order_relaxed):0;
         bool final=!stream || stream->ended.load();
@@ -144,11 +152,21 @@ struct Channel {
             size_t a=2*(stream?((base+i)%Stream::capacity):i);
             size_t b=2*(stream?((base+j)%Stream::capacity):j);
             if(ramp) {
-                current+=(options.volume-current)/float(ramp);
+                if(power) {
+                    float t=float(total-ramp+1)/float(total);
+                    current=std::sqrt(std::lerp(initial*initial,options.volume*options.volume,t));
+                } else current+=(options.volume-current)/float(ramp);
                 if(--ramp==0) current=options.volume;
             }
-            out[f]+=current*left*std::lerp(samples[a],samples[b],fraction);
-            out[f+1]+=current*right*std::lerp(samples[a+1],samples[b+1],fraction);
+            float l=std::lerp(samples[a],samples[b],fraction),r=std::lerp(samples[a+1],samples[b+1],fraction);
+            filterAlpha+=(target-filterAlpha)*.01f;
+            transmission+=(gain-transmission)*.01f;
+            if(target==1 && filterAlpha>.9999f) filterAlpha=1;
+            filterL=filterAlpha==1?l:std::lerp(filterL,l,filterAlpha);
+            filterR=filterAlpha==1?r:std::lerp(filterR,r,filterAlpha);
+            l=filterL*current*left*transmission;r=filterR*current*right*transmission;
+            out[f]+=l;out[f+1]+=r;
+            send[f]+=l*options.reverb;send[f+1]+=r*options.reverb;
             cursor+=options.pitch;
             if(fadeStop && !ramp) {active=false;break;}
         }
@@ -198,6 +216,80 @@ void Sound::saveWav(const std::filesystem::path& file) const {
     for(float v:stereo) write(uint16_t(std::lround(std::clamp(v,-1.f,1.f)*32767)),2);
     out.close();
 }
+namespace {
+// Stereo input, four decorrelated delays and an orthogonal feedback matrix.
+// Fixed storage: no heap allocations in the audio callback.
+struct Reverb {
+    static constexpr std::array<int,4> length{1429,1789,1999,2333};
+    std::array<std::array<float,2333>,4> lines{};
+    std::array<int,4> at{};
+    std::array<float,4> filtered{},feedback{};
+    std::array<float,9601> pre{};
+    int write=0,delay=0;
+    Room room;
+    void reset() {
+        for(auto& line:lines) line.fill(0);
+        pre.fill(0);filtered.fill(0);
+    }
+    void configure(Room r) {
+        range(r.wet,0,1);range(r.decay,.1f,30);range(r.damping,0,.99f);range(r.preDelay,0,.2f);
+        for(size_t i=0;i<4;++i) feedback[i]=std::pow(.001f,float(length[i])/(r.decay*rate));
+        delay=int(std::round(r.preDelay*rate));
+        if(r.wet==0 && room.wet>0) reset();
+        room=r;
+    }
+    void process(std::span<float> dry,std::span<const float> send) {
+        if(room.wet==0) return;
+        for(size_t n=0;n<dry.size();n+=2) {
+            float mono=.5f*(send[n]+send[n+1]);
+            pre[write]=std::isfinite(mono)?mono:0.f;
+            float input=pre[(write+int(pre.size())-delay)%pre.size()];
+            write=(write+1)%pre.size();
+            for(int i=0;i<4;++i) {
+                float x=std::lerp(lines[i][at[i]],filtered[i],room.damping);
+                filtered[i]=std::abs(x)<1e-18f?0.f:x;
+            }
+            auto [a,b,c,d]=filtered;
+            float h[4]={a+b+c+d,a-b+c-d,a+b-c-d,a-b-c+d};
+            for(int i=0;i<4;++i) {
+                lines[i][at[i]]=(i==2?-input:input)+h[i]*.5f*feedback[i];
+                at[i]=(at[i]+1)%length[i];
+            }
+            dry[n]+=(a+c)*.38f*room.wet;
+            dry[n+1]+=(b-d)*.38f*room.wet;
+        }
+    }
+};
+}
+float obstruction(Vec2 listener,Vec2 emitter,std::span<const AcousticWall> walls) {
+    point(listener);point(emitter);
+    float transmission=1;
+    for(auto& wall:walls) {
+        auto r=wall.bounds;
+        range(wall.absorption,0,1);
+        if(r.w<=0 || r.h<=0) throw std::invalid_argument("Invalid acoustic wall");
+        float enter=0,leave=1;
+        auto slab=[&](float p,float d,float lo,float span) {
+            if(d==0) return p>=lo && p<=lo+span;
+            float a=(lo-p)/d,b=(lo+span-p)/d;
+            enter=std::max(enter,std::min(a,b));leave=std::min(leave,std::max(a,b));
+            return enter<leave;
+        };
+        if(slab(listener.x,emitter.x-listener.x,r.x,r.w) && slab(listener.y,emitter.y-listener.y,r.y,r.h))
+            transmission*=1-wall.absorption;
+    }
+    return 1-transmission;
+}
+float AmbientZone::weight(Vec2 listener) const {
+    point(listener);range(falloff,0,1e15f);
+    if(bounds.w<=0||bounds.h<=0) throw std::invalid_argument("Invalid ambient zone");
+    Vec2 nearest{std::clamp(listener.x,float(bounds.x),float(bounds.x)+bounds.w),
+                 std::clamp(listener.y,float(bounds.y),float(bounds.y)+bounds.h)};
+    float distance=length(nearest-listener);
+    if(!falloff) return float(distance==0);
+    float t=std::clamp(1-distance/falloff,0.f,1.f);
+    return t*t*(3-2*t);
+}
 struct Audio::Impl {
     std::mutex mutex;
     std::vector<Channel> channels;
@@ -212,20 +304,35 @@ struct Audio::Impl {
         for(auto& c:channels) if(c.active && c.voice==id) return &c;
         return nullptr;
     }
-    Voice insert(Channel c) {
+    Reverb reverb;
+    AudioMeter meter;
+    std::array<float,4096> wet{};
+    Voice allocate(Channel&& c,Channel& retired,bool equalPower=false) {
         static std::atomic_uint64_t next{1};
-        Channel retired;
-        std::lock_guard lock(mutex);
         for(auto& slot:channels) if(!slot.active) {
             c.voice={next.fetch_add(1,std::memory_order_relaxed)};
             c.active=true;
             if(!c.options.fadeIn) c.current=c.options.volume;
-            c.volume(c.options.volume,c.options.fadeIn);
+            if(c.options.occlusion || c.options.lowpass<24000) {
+                float cutoff=std::min(c.options.lowpass,24000.f*std::pow(.025f,c.options.occlusion));
+                c.filterAlpha=1-std::exp(-2*std::numbers::pi_v<float>*cutoff/rate);
+                c.transmission=1-.83f*c.options.occlusion;
+            }
+            c.volume(c.options.volume,c.options.fadeIn,false,equalPower);
             retired=std::move(slot);
             slot=std::move(c);
             return slot.voice;
         }
         return {};
+    }
+    Voice insert(Channel c,Voice from={}) {
+        Channel retired;
+        std::lock_guard lock(mutex);
+        auto* old=find(from);
+        float seconds=c.options.fadeIn;
+        auto result=allocate(std::move(c),retired,old!=nullptr);
+        if(result && old) old->volume(0,old->paused?0:seconds,true,true);
+        return result;
     }
     void render(std::span<float> out,bool realtime) {
         std::fill(out.begin(),out.end(),0.f);
@@ -233,22 +340,30 @@ struct Audio::Impl {
         if(realtime) {
             if(!lock.try_lock()) return;
         } else lock.lock();
-        for(auto& c:channels) if(c.active && !c.paused) {
-            float gain=volume*buses[size_t(c.options.bus)];
-            if(realtime || !c.stream) c.render(out,ear,gain);
-            else {
-                // At the maximum 8x pitch this consumes at most 16384
-                // source frames per block, leaving room for interpolation.
-                auto remaining=out;
-                while(!remaining.empty() && c.active) {
-                    auto n=std::min<size_t>(2048,remaining.size()/2);
-                    c.stream->waitFor(size_t(std::ceil(c.cursor+double(n)*c.options.pitch))+1);
-                    c.render(remaining.first(2*n),ear,gain);
-                    remaining=remaining.subspan(2*n);
-                }
+        meter={};
+        for(auto& c:channels) if(c.active && !c.paused) ++meter.voices;
+        double energy=0;
+        // At maximum pitch, 2048 frames take 16384 source frames plus lookahead.
+        for(size_t begin=0;begin<out.size();begin+=wet.size()) {
+            auto chunk=out.subspan(begin,std::min(out.size()-begin,wet.size()));
+            auto send=std::span(wet).first(chunk.size());
+            std::fill(send.begin(),send.end(),0.f);
+            for(auto& c:channels) if(c.active && !c.paused) {
+                if(!realtime && c.stream)
+                    c.stream->waitFor(size_t(std::ceil(c.cursor+double(chunk.size()/2)*c.options.pitch))+1);
+                c.render(chunk,send,ear,buses[size_t(c.options.bus)]);
+            }
+            reverb.process(chunk,send);
+            for(size_t i=0;i<chunk.size();++i) {
+                float value=chunk[i]*volume;
+                if(std::abs(value)>1) ++meter.clipped;
+                chunk[i]=std::isfinite(value)?std::clamp(value,-1.f,1.f):0.f;
+                auto& peak=i%2?meter.right:meter.left;
+                peak=std::max(peak,std::abs(chunk[i]));
+                energy+=chunk[i]*chunk[i];
             }
         }
-        for(float& v:out) v=std::isfinite(v)?std::clamp(v,-1.f,1.f):0.f;
+        meter.rms=out.empty()?0:float(std::sqrt(energy/out.size()));
         frames.fetch_add(out.size()/2,std::memory_order_relaxed);
     }
     static void output(ma_device* dev,void* dst,const void*,ma_uint32 n) {
@@ -317,6 +432,7 @@ void Audio::stop(Voice v,float fadeOut) {
 void Audio::stopAll() {
     std::lock_guard lock(p_->mutex);
     for(auto& c:p_->channels) c.active=false;
+    p_->reverb.reset();
 }
 void Audio::gain(Voice v,float volume,float seconds) {
     range(volume,0,16);range(seconds,0,86400);
@@ -342,6 +458,56 @@ void Audio::locate(Voice v,std::optional<Vec2> pos) {
     if(pos) point(*pos);
     std::lock_guard lock(p_->mutex);
     if(auto* c=p_->find(v)) c->options.position=pos;
+}
+void Audio::filter(Voice id,float amount,float cutoff) {
+    range(amount,0,1);range(cutoff,20,24000);
+    std::lock_guard lock(p_->mutex);
+    if(auto* c=p_->find(id)) {c->options.lowpass=cutoff;c->options.occlusion=amount;}
+}
+void Audio::send(Voice id,float reverb) {
+    range(reverb,0,1);
+    std::lock_guard lock(p_->mutex);
+    if(auto* c=p_->find(id)) c->options.reverb=reverb;
+}
+void Audio::room(Room room) {
+    std::lock_guard lock(p_->mutex);
+    p_->reverb.configure(room);
+}
+AudioMeter Audio::meter() const {
+    std::lock_guard lock(p_->mutex);
+    return p_->meter;
+}
+Voice Audio::crossfade(Voice old,std::shared_ptr<const Sound> sound,float seconds,Play options) {
+    if(!sound||!sound->frames()||sound->stereo.size()%2) throw std::invalid_argument("Invalid sound");
+    options.fadeIn=seconds;validate(options);
+    Channel c;c.sound=std::move(sound);c.options=options;
+    return p_->insert(std::move(c),old);
+}
+Voice Audio::crossfade(Voice old,const std::filesystem::path& path,float seconds,Play options) {
+    options.fadeIn=seconds;validate(options);
+    Channel c;c.stream=std::make_unique<Stream>(path,options.loop);c.options=options;
+    return p_->insert(std::move(c),old);
+}
+std::vector<Voice> Audio::stems(std::span<const std::shared_ptr<const Sound>> clips,
+                                std::span<const float> gains,Bus bus) {
+    if(clips.empty() || clips.size()!=gains.size() || unsigned(bus)>3)
+        throw std::invalid_argument("Invalid stem group");
+    for(size_t i=0;i<clips.size();++i) {
+        if(!clips[i]||!clips[i]->frames()||clips[i]->stereo.size()%2||clips[i]->frames()!=clips[0]->frames())
+            throw std::invalid_argument("Stem lengths must match");
+        range(gains[i],0,16);
+    }
+    if(clips.size()>p_->channels.size()) return {};
+    std::vector<Channel> retired(clips.size());
+    std::vector<Voice> result(clips.size());
+    std::lock_guard lock(p_->mutex);
+    auto free=std::count_if(p_->channels.begin(),p_->channels.end(),[](auto& c){return !c.active;});
+    if(size_t(free)<clips.size()) return {};
+    for(size_t i=0;i<clips.size();++i) {
+        Channel c;c.sound=clips[i];c.options={.bus=bus,.volume=gains[i],.loop=true};
+        result[i]=p_->allocate(std::move(c),retired[i]);
+    }
+    return result;
 }
 void Audio::collect() {
     std::vector<Channel> retired;

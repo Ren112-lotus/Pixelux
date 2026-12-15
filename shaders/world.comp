@@ -7,6 +7,8 @@ layout(std430,binding=1) readonly buffer Material { uvec4 surface[]; };
 layout(std430,binding=2) readonly buffer Data { uint data[]; };
 layout(std430,binding=3) writeonly buffer HDR { vec4 image[]; };
 #include "water.glsl"
+#include "atmosphere.glsl"
+#include "optical.glsl"
 #include "lighting.glsl"
 void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);

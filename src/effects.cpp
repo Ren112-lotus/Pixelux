@@ -7,6 +7,7 @@ namespace px {
 namespace {
 uint32_t u8(float x) { return uint32_t(std::round(std::clamp(x,0.f,1.f)*255.f)); }
 SurfaceMap::Packed pack(Surface m) {
+    if(m.material>15) throw std::invalid_argument("Material ID must be in [0,15]");
     auto normal=[](float v) {return uint32_t(128+std::lround(std::clamp(v,-1.f,1.f)*127));};
     uint32_t a=normal(m.normal.x) | normal(m.normal.y)<<8 | u8(m.specular)<<16 | u8(m.height)<<24;
     return {a,alpha(m.emission,u8(m.radiance/16.f)),alpha(m.transmission,u8(m.occlusion)),
@@ -21,22 +22,46 @@ Color sample(const Sprite& img,int x,int y,int w,int h) {
 bool finite(Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 } // namespace
 
+OpticalMaterial OpticalMaterial::glass(Color tint) {
+    return {tint,.96f,1.52f,.08f,0,12,.07f,0};
+}
+OpticalMaterial OpticalMaterial::ice(Color tint) {
+    return {tint,.9f,1.31f,.37f,0,16,.12f,.56f};
+}
 void SurfaceMap::reset(Size size,Surface base) {
     if(!validResolution(size)) throw std::invalid_argument("Invalid material map extent");
+    auto value=pack(base);
+    size_t n=size_t(size.w)*size.h;
+    data_.assign(n,value);
     size_=size;
-    data_.assign(size_t(size.w)*size.h,pack(base));
+    if(base.material) data_.resize(n+(n+3)/4,{base.material,base.material,base.material,base.material});
+}
+uint32_t SurfaceMap::materialID(size_t index) const {
+    auto n=size_t(size_.w)*size_.h;
+    return index<n && hasIDs()?data_[n+index/4][index%4]:0;
+}
+void SurfaceMap::assignID(size_t index,uint8_t id) {
+    auto n=size_t(size_.w)*size_.h;
+    if(id && !hasIDs()) data_.resize(n+(n+3)/4);
+    if(hasIDs()) data_[n+index/4][index%4]=id;
 }
 void SurfaceMap::set(int x,int y,Surface mat) {
-    if(unsigned(x)<unsigned(size_.w) && unsigned(y)<unsigned(size_.h))
-        data_[size_t(y)*size_.w+x]=pack(mat);
+    if(unsigned(x)<unsigned(size_.w) && unsigned(y)<unsigned(size_.h)) {
+        size_t index=size_t(y)*size_.w+x;
+        data_[index]=pack(mat);
+        if(mat.material || hasIDs()) assignID(index,mat.material);
+    }
 }
 void SurfaceMap::fill(Rect r,Surface mat) {
     if(r.w<=0 || r.h<=0) return;
     int start=std::max(0,r.x),end=int(std::min<int64_t>(size_.w,int64_t(r.x)+r.w));
     if(start>=end) return;
     auto value=pack(mat);
-    for(int y=std::max(0,r.y); y<std::min<int64_t>(size_.h,int64_t(r.y)+r.h); ++y)
+    for(int y=std::max(0,r.y); y<std::min<int64_t>(size_.h,int64_t(r.y)+r.h); ++y) {
         std::fill_n(data_.data()+y*size_.w+start,end-start,value);
+        if(mat.material || hasIDs())
+            for(int x=start;x<end;++x) assignID(size_t(y)*size_.w+x,mat.material);
+    }
 }
 void SurfaceMap::stamp(Rect r,const SurfaceImages& maps,Surface base) {
     if(r.w<=0 || r.h<=0) return;
@@ -56,6 +81,7 @@ void SurfaceMap::stamp(Rect r,const SurfaceImages& maps,Surface base) {
             if(maps.specular) m.specular=(lookup(maps.specular)&255)/255.f;
             if(maps.height) m.height=(lookup(maps.height)&255)/255.f;
             if(maps.depth) m.depth=(lookup(maps.depth)&255)/255.f;
+            if(maps.material) m.material=uint8_t(lookup(maps.material)&255);
             set(x,y,m);
         }
     }
@@ -65,7 +91,7 @@ Surface SurfaceMap::get(int x,int y) const {
     auto [a,b,c,d]=data_[y*size_.w+x];
     return {{((a&255)-128.f)/127.f,(((a>>8)&255)-128.f)/127.f},
             ((a>>16)&255)/255.f,(a>>24)/255.f,alpha(b,255),(b>>24)*16.f/255.f,
-            alpha(c,255),(c>>24)/255.f,(d&65535)/65535.f,uint16_t(d>>16)};
+            alpha(c,255),(c>>24)/255.f,(d&65535)/65535.f,uint16_t(d>>16),uint8_t(materialID(size_t(y)*size_.w+x))};
 }
 
 WaveField::WaveField(Size size):size_(size) {

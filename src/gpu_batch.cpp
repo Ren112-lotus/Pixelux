@@ -29,6 +29,7 @@ bool BatchUpload::prepare(const Frame& frame,Settings& u) {
         auto r=item.source;
         uint32_t width=uint32_t(textures[item.texture]->w);
         bool mapped=bool(materials[item.texture]);
+        if(mapped && (materials[item.texture]->base.material || materials[item.texture]->material)) u.diagnostics.y=1;
         hasSurfaces|=mapped;
         uint32_t start=origins[item.texture]+(r.x+uint32_t(r.y)*width)*(mapped?6u:1u);
         bool top=frame.hasWater() && items.size()>=frame.backgroundSprites();
@@ -66,7 +67,8 @@ void BatchUpload::copyAtlas(Color* dst) const {
             auto& packed=map.pixels()[n];
             dst=std::copy(packed.begin(),packed.end(),dst);
             size_t x=n%sprite.w,y=n/sprite.w;
-            *dst++=mask?mask->pixels[(y*mask->h/sprite.h)*mask->w+x*mask->w/sprite.w]>>24:255u;
+            uint32_t coverage=mask?mask->pixels[(y*mask->h/sprite.h)*mask->w+x*mask->w/sprite.w]>>24:255u;
+            *dst++=coverage|(map.materialID(n)<<8);
         }
     }
 }
