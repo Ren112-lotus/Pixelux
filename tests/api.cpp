@@ -3,10 +3,10 @@
 #include <type_traits>
 
 using namespace px;
-static_assert(version==Version{1,0,0});
-static_assert(versionString=="1.0.0");
-static_assert(!supportsSource({0,9,0}) && !supportsSource({1,0,1}));
-static_assert(minimumSourceVersion==version && supportsSource({15,0,0}));
+static_assert(version==Version{1,0,1});
+static_assert(versionString=="1.0.1");
+static_assert(!supportsSource({0,9,0}) && !supportsSource({1,0,2}));
+static_assert(minimumSourceVersion==Version{1,0,0} && supportsSource(minimumSourceVersion) && supportsSource({15,0,0}));
 static_assert(supportsSource({12,0,0}) && supportsSource(version));
 static_assert(!supportsSource({11,9,0}) && !supportsSource({15,0,1}));
 static_assert(Frame::maxLights==96 && Frame::maxRipples==16 && Frame::maxWaterRegions==16);

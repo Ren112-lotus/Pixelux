@@ -3,6 +3,7 @@
 #include <atomic>
 #include <fstream>
 #include <mutex>
+#include <chrono>
 #include <numbers>
 #include <stdexcept>
 #include <thread>
@@ -99,11 +100,18 @@ struct Stream {
         });
     }
 };
-struct Channel {
-    Voice voice;
-    Play options;
+struct Source {
     std::shared_ptr<const Sound> sound;
     std::unique_ptr<Stream> stream;
+    explicit operator bool() const {return sound || stream;}
+};
+// Only the mixer advances cursors, filters and ramps. Source ownership stays
+// on the control side, including while a callback is using an older voice.
+struct Playback {
+    Voice voice;
+    Play options;
+    const Sound* sound=nullptr;
+    Stream* stream=nullptr;
     bool active=false,paused=false,fadeStop=false;
     double cursor=0;
     float current=0;
@@ -178,6 +186,99 @@ struct Channel {
         }
     }
 };
+struct Channel {
+    Voice voice{};
+    Play options{};
+    Source source;
+    bool active=false,paused=false;
+};
+
+enum class Op { Start, Pause, Gain, StopAll, BusGain, Master, Listener, Locate, Filter, Send, Room };
+struct Command {
+    Op op{};
+    size_t index=0;
+    Voice voice{};
+    Play options{};
+    Room room{};
+    const Sound* sound=nullptr;
+    Stream* stream=nullptr;
+    float value=0,seconds=0;
+    bool stop=false,power=false;
+    // An old source remains pinned until the replacement has reached the mixer.
+    Source retired;
+    bool last=false;
+};
+
+// Single producer (serialized API calls), single consumer (device or offline mix).
+// A release publishes a whole operation, including grouped stems and crossfades.
+// Only the producer ever destroys sources or reuses acknowledged slots.
+struct Commands {
+    static_assert(std::atomic_uint64_t::is_always_lock_free);
+    std::vector<Command> ring;
+    uint64_t write=0,reclaimed=0;
+    alignas(64) std::atomic_uint64_t published=0;
+    alignas(64) std::atomic_uint64_t consumed=0;
+
+    void prepare(size_t count,std::vector<Source>& dead) {
+        auto done=consumed.load(std::memory_order_acquire);
+        if(write-done+count>ring.size()) {
+            // Only a saturated producer backs off. A stalled device must not
+            // freeze the game indefinitely or silently discard a stop command.
+            auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(250);
+            do {
+                if(std::chrono::steady_clock::now()>=deadline)
+                    throw std::runtime_error("Audio command queue stalled");
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                done=consumed.load(std::memory_order_acquire);
+            } while(write-done+count>ring.size());
+        }
+        while(reclaimed!=done) {
+            auto& old=ring[reclaimed%ring.size()].retired;
+            if(old) dead.push_back(std::move(old));
+            ++reclaimed;
+        }
+    }
+    Command& append() {
+        auto& c=ring[write++%ring.size()];
+        c=Command{};
+        return c;
+    }
+    void publish() {
+        ring[(write-1)%ring.size()].last=true;
+        published.store(write,std::memory_order_release);
+    }
+    template<class F> void drain(F apply,bool realtime) {
+        auto end=published.load(std::memory_order_acquire);
+        auto at=consumed.load(std::memory_order_relaxed);
+        auto start=at;
+        while(at!=end) {
+            auto& c=ring[at++%ring.size()];
+            apply(c);
+            // Bound work per callback without splitting atomic groups.
+            if(realtime && at-start>=1024 && c.last) break;
+        }
+        consumed.store(at,std::memory_order_release);
+    }
+};
+
+// One buffer each for the writer and reader, plus the latest published meter.
+// Readers serialize on the control side. The callback never retries or waits.
+struct Meters {
+    static_assert(std::atomic<unsigned>::is_always_lock_free);
+    std::array<AudioMeter,3> values{};
+    unsigned writer=0,reader=1;
+    static constexpr unsigned dirty=4;
+    std::atomic<unsigned> middle{2};
+    void publish(AudioMeter value) {
+        values[writer]=value;
+        writer=middle.exchange(writer|dirty,std::memory_order_acq_rel)&~dirty;
+    }
+    AudioMeter read() {
+        if(middle.load(std::memory_order_acquire)&dirty)
+            reader=middle.exchange(reader,std::memory_order_acq_rel)&~dirty;
+        return values[reader];
+    }
+};
 }
 Sound Sound::load(const std::filesystem::path& path) {
     Sound clip;
@@ -232,10 +333,8 @@ struct Reverb {
         pre.fill(0);filtered.fill(0);
     }
     void configure(Room r) {
-        range(r.wet,0,1);range(r.decay,.1f,30);range(r.damping,0,.99f);range(r.preDelay,0,.2f);
         for(size_t i=0;i<4;++i) feedback[i]=std::pow(.001f,float(length[i])/(r.decay*rate));
         delay=int(std::round(r.preDelay*rate));
-        if(r.wet==0 && room.wet>0) reset();
         room=r;
     }
     void process(std::span<float> dry,std::span<const float> send) {
@@ -291,64 +390,153 @@ float AmbientZone::weight(Vec2 listener) const {
     return t*t*(3-2*t);
 }
 struct Audio::Impl {
+    // Only API callers take this mutex. During playback the device exclusively
+    // owns playback, reverb, buses, listener and master volume.
     std::mutex mutex;
     std::vector<Channel> channels;
+    Commands commands;
+    Meters meters;
+    static_assert(std::atomic_uint64_t::is_always_lock_free);
+    std::unique_ptr<std::atomic_uint64_t[]> finished;
+    std::vector<Playback> playback;
     std::array<float,4> buses{1,1,1,1};
     float volume=1;
     Vec2 ear{};
+    Reverb reverb;
+    std::array<float,4096> wet{};
     ma_context backend{};
     ma_device device{};
-    bool live=false;
+    std::atomic_bool live=false;
     std::atomic_uint64_t frames=0;
+
+    bool completed(const Channel& c) const {
+        return finished[&c-channels.data()].load(std::memory_order_acquire)==c.voice.id;
+    }
+    bool available(const Channel& c) const {return !c.active || completed(c);}
     Channel* find(Voice id) {
-        for(auto& c:channels) if(c.active && c.voice==id) return &c;
+        for(auto& c:channels) if(c.voice==id && !available(c)) return &c;
         return nullptr;
     }
-    Reverb reverb;
-    AudioMeter meter;
-    std::array<float,4096> wet{};
-    Voice allocate(Channel&& c,Channel& retired,bool equalPower=false) {
-        static std::atomic_uint64_t next{1};
-        for(auto& slot:channels) if(!slot.active) {
-            c.voice={next.fetch_add(1,std::memory_order_relaxed)};
-            c.active=true;
-            if(!c.options.fadeIn) c.current=c.options.volume;
+    void finish(size_t i) {
+        auto id=playback[i].voice.id;
+        playback[i]={};
+        if(id) finished[i].store(id,std::memory_order_release);
+    }
+    void apply(const Command& c) {
+        auto& v=playback[c.index];
+        switch(c.op) {
+        case Op::Start:
+            v={};
+            v.voice=c.voice;
+            v.active=true;
+            v.options=c.options;
+            v.sound=c.sound;
+            v.stream=c.stream;
             if(c.options.occlusion || c.options.lowpass<24000) {
                 float cutoff=std::min(c.options.lowpass,24000.f*std::pow(.025f,c.options.occlusion));
-                c.filterAlpha=1-std::exp(-2*std::numbers::pi_v<float>*cutoff/rate);
-                c.transmission=1-.83f*c.options.occlusion;
+                v.filterAlpha=1-std::exp(-2*std::numbers::pi_v<float>*cutoff/rate);
+                v.transmission=1-.83f*c.options.occlusion;
             }
-            c.volume(c.options.volume,c.options.fadeIn,false,equalPower);
-            retired=std::move(slot);
+            v.volume(c.options.volume,c.options.fadeIn,false,c.power);
+            break;
+        case Op::StopAll:
+            for(size_t i=0;i<playback.size();++i) finish(i);
+            reverb.reset();
+            break;
+        case Op::Master: volume=c.value;break;
+        case Op::BusGain: buses[size_t(c.options.bus)]=c.value;break;
+        case Op::Listener: ear=*c.options.position;break;
+        case Op::Room:
+            if(!c.room.wet && reverb.room.wet) reverb.reset();
+            reverb.configure(c.room);
+            break;
+        default:
+            if(v.voice!=c.voice) return; // ended between submission and consumption
+            if(c.op==Op::Pause) v.paused=c.value!=0;
+            if(c.op==Op::Gain) {
+                v.volume(c.value,c.seconds,c.stop,c.power);
+                if(!v.active) finish(c.index);
+            }
+            if(c.op==Op::Locate) v.options.position=c.options.position;
+            if(c.op==Op::Filter) {
+                v.options.lowpass=c.options.lowpass;
+                v.options.occlusion=c.options.occlusion;
+            }
+            if(c.op==Op::Send) v.options.reverb=c.value;
+        }
+    }
+    void drain(bool realtime) {
+        commands.drain([this](const Command& c){apply(c);},realtime);
+    }
+    struct Writer {
+        Impl& owner;
+        std::vector<Source> dead;
+        std::unique_lock<std::mutex> lock;
+        uint64_t begin;
+        explicit Writer(Impl& impl,size_t count=1)
+            :owner(impl),lock(impl.mutex),begin(impl.commands.write) {
+            owner.commands.prepare(count,dead);
+        }
+        Command& add(Op op,Channel* slot=nullptr) {
+            auto& c=owner.commands.append();
+            c.op=op;
+            if(slot) {
+                c.index=size_t(slot-owner.channels.data());
+                c.voice=slot->voice;
+            }
+            return c;
+        }
+        void gain(Channel& slot,float value,float seconds,bool stop=false,bool power=false) {
+            auto& c=add(Op::Gain,&slot);
+            c.value=value;c.seconds=seconds;c.stop=stop;c.power=power;
+            if(stop && uint64_t(double(rate)*seconds)==0) slot.active=false;
+        }
+        ~Writer() {
+            if(owner.commands.write!=begin) {
+                owner.commands.publish();
+                if(!owner.live) owner.drain(false);
+            }
+            // lock is destroyed before retired sources and decoder workers.
+        }
+    };
+    Voice allocate(Channel&& c,Writer& writer,Channel* from=nullptr) {
+        static std::atomic_uint64_t next{1};
+        for(auto& slot:channels) if(&slot!=from && available(slot)) {
+            auto& start=writer.add(Op::Start);
+            c.voice={next.fetch_add(1,std::memory_order_relaxed)};
+            c.active=true;
+            start.index=size_t(&slot-channels.data());
+            start.voice=c.voice;
+            start.options=c.options;
+            start.sound=c.source.sound.get();
+            start.stream=c.source.stream.get();
+            start.power=from!=nullptr;
+            start.retired=std::move(slot.source);
             slot=std::move(c);
             return slot.voice;
         }
         return {};
     }
     Voice insert(Channel c,Voice from={}) {
-        Channel retired;
-        std::lock_guard lock(mutex);
+        Writer w(*this,from?2:1);
         auto* old=find(from);
         float seconds=c.options.fadeIn;
-        auto result=allocate(std::move(c),retired,old!=nullptr);
-        if(result && old) old->volume(0,old->paused?0:seconds,true,true);
+        auto result=allocate(std::move(c),w,old);
+        if(result && old) w.gain(*old,0,old->paused?0:seconds,true,true);
         return result;
     }
     void render(std::span<float> out,bool realtime) {
         std::fill(out.begin(),out.end(),0.f);
-        std::unique_lock lock(mutex,std::defer_lock);
-        if(realtime) {
-            if(!lock.try_lock()) return;
-        } else lock.lock();
-        meter={};
-        for(auto& c:channels) if(c.active && !c.paused) ++meter.voices;
+        drain(realtime);
+        AudioMeter result{};
+        for(auto& c:playback) if(c.active && !c.paused) ++result.voices;
         double energy=0;
         // At maximum pitch, 2048 frames take 16384 source frames plus lookahead.
         for(size_t begin=0;begin<out.size();begin+=wet.size()) {
             auto chunk=out.subspan(begin,std::min(out.size()-begin,wet.size()));
             auto send=std::span(wet).first(chunk.size());
             std::fill(send.begin(),send.end(),0.f);
-            for(auto& c:channels) if(c.active && !c.paused) {
+            for(auto& c:playback) if(c.active && !c.paused) {
                 if(!realtime && c.stream)
                     c.stream->waitFor(size_t(std::ceil(c.cursor+double(chunk.size()/2)*c.options.pitch))+1);
                 c.render(chunk,send,ear,buses[size_t(c.options.bus)]);
@@ -356,14 +544,17 @@ struct Audio::Impl {
             reverb.process(chunk,send);
             for(size_t i=0;i<chunk.size();++i) {
                 float value=chunk[i]*volume;
-                if(std::abs(value)>1) ++meter.clipped;
+                if(std::abs(value)>1) ++result.clipped;
                 chunk[i]=std::isfinite(value)?std::clamp(value,-1.f,1.f):0.f;
-                auto& peak=i%2?meter.right:meter.left;
+                auto& peak=i%2?result.right:result.left;
                 peak=std::max(peak,std::abs(chunk[i]));
                 energy+=chunk[i]*chunk[i];
             }
         }
-        meter.rms=out.empty()?0:float(std::sqrt(energy/out.size()));
+        result.rms=out.empty()?0:float(std::sqrt(energy/out.size()));
+        meters.publish(result);
+        for(size_t i=0;i<playback.size();++i)
+            if(playback[i].voice && !playback[i].active) finish(i);
         frames.fetch_add(out.size()/2,std::memory_order_relaxed);
     }
     static void output(ma_device* dev,void* dst,const void*,ma_uint32 n) {
@@ -373,10 +564,14 @@ struct Audio::Impl {
 };
 Audio::Audio(size_t limit):p_(std::make_unique<Impl>()) {
     if(limit<1 || limit>4096) throw std::invalid_argument("Invalid voice limit");
+    p_->commands.ring.resize(std::max<size_t>(4096,limit*2));
     p_->channels.resize(limit);
+    p_->finished=std::make_unique<std::atomic_uint64_t[]>(limit);
+    p_->playback.resize(limit);
 }
 Audio::~Audio() { close(); }
 void Audio::open(AudioDevice backend) {
+    std::unique_lock lock(p_->mutex);
     if(p_->live) throw std::logic_error("Playback device already open");
     ma_backend silent=ma_backend_null;
     if(backend==AudioDevice::Null) ok(ma_context_init(&silent,1,nullptr,&p_->backend));
@@ -389,15 +584,22 @@ void Audio::open(AudioDevice backend) {
     config.pUserData=p_.get();
     auto result=ma_device_init(&p_->backend,&config,&p_->device);
     if(result!=MA_SUCCESS) {ma_context_uninit(&p_->backend);ok(result);}
-    p_->live=true;
+    p_->drain(false);
     result=ma_device_start(&p_->device);
-    if(result!=MA_SUCCESS) {close();ok(result);}
+    if(result!=MA_SUCCESS) {
+        ma_device_uninit(&p_->device);
+        ma_context_uninit(&p_->backend);
+        ok(result);
+    }
+    p_->live=true;
 }
 void Audio::close() {
+    std::lock_guard lock(p_->mutex);
     if(!p_->live) return;
     ma_device_uninit(&p_->device);
     ma_context_uninit(&p_->backend);
     p_->live=false;
+    p_->drain(false);
 }
 bool Audio::opened() const {return p_->live;}
 Voice Audio::play(std::shared_ptr<const Sound> sound,Play options) {
@@ -405,14 +607,14 @@ Voice Audio::play(std::shared_ptr<const Sound> sound,Play options) {
     validate(options);
     Channel c;
     c.options=options;
-    c.sound=std::move(sound);
+    c.source.sound=std::move(sound);
     return p_->insert(std::move(c));
 }
 Voice Audio::stream(const std::filesystem::path& file,Play options) {
     validate(options);
     Channel c;
     c.options=options;
-    c.stream=std::make_unique<Stream>(file,options.loop);
+    c.source.stream=std::make_unique<Stream>(file,options.loop);
     return p_->insert(std::move(c));
 }
 bool Audio::playing(Voice v) const {
@@ -421,71 +623,80 @@ bool Audio::playing(Voice v) const {
     return c && !c->paused;
 }
 void Audio::pause(Voice v,bool paused) {
-    std::lock_guard lock(p_->mutex);
-    if(auto* c=p_->find(v)) c->paused=paused;
+    Impl::Writer w(*p_);
+    if(auto* c=p_->find(v)) {
+        w.add(Op::Pause,c).value=paused;
+        c->paused=paused;
+    }
 }
 void Audio::stop(Voice v,float fadeOut) {
     range(fadeOut,0,86400);
-    std::lock_guard lock(p_->mutex);
-    if(auto* c=p_->find(v)) c->volume(0,c->paused?0:fadeOut,true);
+    Impl::Writer w(*p_);
+    if(auto* c=p_->find(v)) w.gain(*c,0,c->paused?0:fadeOut,true);
 }
 void Audio::stopAll() {
-    std::lock_guard lock(p_->mutex);
+    Impl::Writer w(*p_);
+    w.add(Op::StopAll);
     for(auto& c:p_->channels) c.active=false;
-    p_->reverb.reset();
 }
 void Audio::gain(Voice v,float volume,float seconds) {
     range(volume,0,16);range(seconds,0,86400);
-    std::lock_guard lock(p_->mutex);
-    if(auto* c=p_->find(v)) c->volume(volume,seconds);
+    Impl::Writer w(*p_);
+    if(auto* c=p_->find(v)) w.gain(*c,volume,seconds);
 }
 void Audio::gain(Bus bus,float volume) {
     range(volume,0,16);
-    std::lock_guard lock(p_->mutex);
-    p_->buses.at(size_t(bus))=volume;
+    if(unsigned(bus)>3) throw std::out_of_range("Invalid audio bus");
+    Impl::Writer w(*p_);
+    auto& c=w.add(Op::BusGain);
+    c.options.bus=bus;c.value=volume;
 }
 void Audio::master(float volume) {
     range(volume,0,16);
-    std::lock_guard lock(p_->mutex);
-    p_->volume=volume;
+    Impl::Writer w(*p_);
+    w.add(Op::Master).value=volume;
 }
 void Audio::listener(Vec2 pos) {
     point(pos);
-    std::lock_guard lock(p_->mutex);
-    p_->ear=pos;
+    Impl::Writer w(*p_);
+    w.add(Op::Listener).options.position=pos;
 }
 void Audio::locate(Voice v,std::optional<Vec2> pos) {
     if(pos) point(*pos);
-    std::lock_guard lock(p_->mutex);
-    if(auto* c=p_->find(v)) c->options.position=pos;
+    Impl::Writer w(*p_);
+    if(auto* c=p_->find(v)) w.add(Op::Locate,c).options.position=pos;
 }
 void Audio::filter(Voice id,float amount,float cutoff) {
     range(amount,0,1);range(cutoff,20,24000);
-    std::lock_guard lock(p_->mutex);
-    if(auto* c=p_->find(id)) {c->options.lowpass=cutoff;c->options.occlusion=amount;}
+    Impl::Writer w(*p_);
+    if(auto* c=p_->find(id)) {
+        auto& options=w.add(Op::Filter,c).options;
+        options.lowpass=cutoff;options.occlusion=amount;
+    }
 }
 void Audio::send(Voice id,float reverb) {
     range(reverb,0,1);
-    std::lock_guard lock(p_->mutex);
-    if(auto* c=p_->find(id)) c->options.reverb=reverb;
+    Impl::Writer w(*p_);
+    if(auto* c=p_->find(id)) w.add(Op::Send,c).value=reverb;
 }
 void Audio::room(Room room) {
-    std::lock_guard lock(p_->mutex);
-    p_->reverb.configure(room);
+    range(room.wet,0,1);range(room.decay,.1f,30);range(room.damping,0,.99f);range(room.preDelay,0,.2f);
+    Impl::Writer w(*p_);
+    w.add(Op::Room).room=room;
 }
 AudioMeter Audio::meter() const {
     std::lock_guard lock(p_->mutex);
-    return p_->meter;
+    return p_->meters.read();
 }
 Voice Audio::crossfade(Voice old,std::shared_ptr<const Sound> sound,float seconds,Play options) {
     if(!sound||!sound->frames()||sound->stereo.size()%2) throw std::invalid_argument("Invalid sound");
     options.fadeIn=seconds;validate(options);
-    Channel c;c.sound=std::move(sound);c.options=options;
+    Channel c;c.source.sound=std::move(sound);c.options=options;
     return p_->insert(std::move(c),old);
 }
 Voice Audio::crossfade(Voice old,const std::filesystem::path& path,float seconds,Play options) {
     options.fadeIn=seconds;validate(options);
-    Channel c;c.stream=std::make_unique<Stream>(path,options.loop);c.options=options;
+    Channel c;c.source.stream=std::make_unique<Stream>(path,options.loop);c.options=options;
     return p_->insert(std::move(c),old);
 }
 std::vector<Voice> Audio::stems(std::span<const std::shared_ptr<const Sound>> clips,
@@ -498,24 +709,26 @@ std::vector<Voice> Audio::stems(std::span<const std::shared_ptr<const Sound>> cl
         range(gains[i],0,16);
     }
     if(clips.size()>p_->channels.size()) return {};
-    std::vector<Channel> retired(clips.size());
     std::vector<Voice> result(clips.size());
-    std::lock_guard lock(p_->mutex);
-    auto free=std::count_if(p_->channels.begin(),p_->channels.end(),[](auto& c){return !c.active;});
+    Impl::Writer w(*p_,clips.size());
+    auto free=std::count_if(p_->channels.begin(),p_->channels.end(),[&](auto& c){return p_->available(c);});
     if(size_t(free)<clips.size()) return {};
     for(size_t i=0;i<clips.size();++i) {
-        Channel c;c.sound=clips[i];c.options={.bus=bus,.volume=gains[i],.loop=true};
-        result[i]=p_->allocate(std::move(c),retired[i]);
+        Channel c;c.source.sound=clips[i];c.options={.bus=bus,.volume=gains[i],.loop=true};
+        result[i]=p_->allocate(std::move(c),w);
     }
     return result;
 }
 void Audio::collect() {
-    std::vector<Channel> retired;
+    std::vector<Source> retired;
     retired.reserve(p_->channels.size());
-    std::lock_guard lock(p_->mutex);
-    for(auto& c:p_->channels) if(!c.active && (c.sound || c.stream)) retired.push_back(std::move(c));
+    Impl::Writer w(*p_,0);
+    for(auto& c:p_->channels) {
+        if(c.source && p_->completed(c)) retired.push_back(std::move(c.source));
+    }
 }
 void Audio::mix(std::span<float> data) {
+    std::lock_guard lock(p_->mutex);
     if(p_->live) throw std::logic_error("Close playback device before offline mixing");
     if(data.size()%2) throw std::invalid_argument("Expected stereo pairs");
     p_->render(data,false);

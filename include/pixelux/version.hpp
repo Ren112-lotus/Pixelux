@@ -4,7 +4,7 @@
 #include <string_view>
 
 #ifndef PIXELUX_VERSION
-#define PIXELUX_VERSION "1.0.0"
+#define PIXELUX_VERSION "1.0.1"
 #endif
 
 namespace px {
@@ -12,10 +12,10 @@ struct Version {
     uint16_t major=0,minor=0,patch=0;
     constexpr auto operator<=>(const Version&) const =default;
 };
-inline constexpr Version version{1,0,0};
+inline constexpr Version version{1,0,1};
 inline constexpr Version minimumSourceVersion{1,0,0};
 inline constexpr std::string_view versionString=PIXELUX_VERSION;
-static_assert(versionString=="1.0.0","Pixelux headers and CMake target version disagree");
+static_assert(versionString=="1.0.1","Pixelux headers and CMake target version disagree");
 
 // Source compatibility applies after recompiling C++ code with this SDK.
 // This is not a binary ABI check or a saved-data format number.

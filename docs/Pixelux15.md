@@ -182,7 +182,7 @@ void inspectFrame(const px::Frame& f) {
 
 ## 公開APIと互換性
 
-正式版の起点は1.0.0です。新規プロジェクトは `find_package(Pixelux 1.0 CONFIG REQUIRED COMPONENTS Runtime)` を使います。範囲指定は `1.0...<2`、版の固定は `1.0.0 EXACT` です。
+正式版の起点は1.0.0です。新規プロジェクトは `find_package(Pixelux 1.0 CONFIG REQUIRED COMPONENTS Runtime)` を使います。範囲指定は `1.0...<2`、版の固定は `1.0.1 EXACT` です。
 
 旧開発版12.0.0～15.0.0のソースは引き続き再ビルドできます。既存の `find_package(Pixelux 15 CONFIG REQUIRED)` などは移行用に受け付けます。旧版の範囲指定は開発版15.0.0を含む場合に対応します。旧版の `EXACT` 指定は正式版の番号に更新してください。
 
