@@ -1,3 +1,4 @@
+#include "../cli_help.hpp"
 #include "exhibits.hpp"
 #include <charconv>
 #include <iostream>
@@ -53,13 +54,12 @@ int launch(int argc,char** argv) {
         else if(arg=="--paused") o.paused=true;
         else if(arg=="--hidden") config.hidden=true;
         else if(arg=="--list") list=true;
-        else if(arg=="--help") {
-            std::cout<<"PixeluxGallery [--id 1..154] [--starred] [--off] [--clean] [--paused] [--tour]\n"
-                         "               [--time seconds] [--capture file.png] [--frames N] [--hidden] [--list] [--split]\n"
-                         "Arrows: select, PgUp/PgDn: group, F: starred, T: tour, 1-154+Enter: go to ID.\n"
-                         "Space: on/off, B: hold for original, C: draggable split, P: pause, Tab: panel, F12: PNG.\n";
-            return 0;
-        } else throw std::invalid_argument("Unknown option "+arg);
+        else if(px::cli::help(arg,
+            "PixeluxGallery [--id 1..154] [--starred] [--off] [--clean] [--paused] [--tour]\n"
+            "               [--time seconds] [--capture file.png] [--frames N] [--hidden] [--list] [--split]\n"
+            "Arrows: select, PgUp/PgDn: group, F: starred, T: tour, 1-154+Enter: go to ID.\n"
+            "Space: on/off, B: hold for original, C: draggable split, P: pause, Tab: panel, F12: PNG.\n")) return 0;
+        else throw std::invalid_argument("Unknown option "+arg);
     }
     if(list) {
         for(const auto& entry:catalog) if(!o.starred || entry.star)

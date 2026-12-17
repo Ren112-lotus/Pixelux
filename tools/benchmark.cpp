@@ -1,3 +1,4 @@
+#include "../examples/cli_help.hpp"
 #include <pixelux/pixelux.hpp>
 #include <charconv>
 #include <fstream>
@@ -110,8 +111,11 @@ int number(std::string_view s) {
 }
 }
 int main(int argc,char** argv) try {
+    constexpr std::string_view usage=
+        "PixeluxBench [results.csv [width height samples]]\n";
+    if(argc==2 && px::cli::help(argv[1],usage)) return 0;
     if(argc!=1 && argc!=2 && argc!=5) {
-        std::cerr<<"Usage: PixeluxBench [results.csv [width height samples]]\n";
+        std::cerr<<usage;
         return 2;
     }
     Config c;

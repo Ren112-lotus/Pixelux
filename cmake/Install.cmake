@@ -8,19 +8,29 @@ install(TARGETS ${px_sdk_targets} EXPORT PixeluxTargets
 install(EXPORT PixeluxTargets NAMESPACE Pixelux:: DESTINATION "${configdir}")
 install(DIRECTORY include/pixelux "${px_json_SOURCE_DIR}/include/nlohmann" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 install(FILES cmake/SDK.md DESTINATION . RENAME README.md)
+foreach(index IN ITEMS AGENTS.md llms.txt)
+  set(path "${CMAKE_CURRENT_SOURCE_DIR}/${index}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+  file(READ "${path}" text)
+  string(REPLACE "](docs/" "](${sharedir}/docs/" text "${text}")
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${index}" CONTENT "@text@" @ONLY)
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${index}" DESTINATION .)
+endforeach()
 if(TARGET PixeluxBake)
-  install(TARGETS PixeluxBake RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+  install(TARGETS PixeluxBake PixeluxDoctor PixeluxReplay PixeluxAgent RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()
 install(DIRECTORY shaders DESTINATION "${sharedir}" PATTERN "*.spv" EXCLUDE)
 install(FILES shaders/channel.comp.spv DESTINATION "${sharedir}/shaders")
-install(FILES examples/runtime.cpp examples/starter.cpp cmake/sample/inspect.cpp cmake/sample/CMakeLists.txt DESTINATION "${sharedir}/sample")
+install(FILES examples/runtime.cpp examples/starter.cpp examples/starter_game.hpp examples/agent.cpp
+    examples/cli_help.hpp cmake/sample/inspect.cpp cmake/sample/CMakeLists.txt DESTINATION "${sharedir}/sample")
 install(DIRECTORY examples DESTINATION "${sharedir}" FILES_MATCHING PATTERN "*.cpp" PATTERN "*.hpp" PATTERN "*.inc")
 install(DIRECTORY tests DESTINATION "${sharedir}" FILES_MATCHING PATTERN "*.cpp" PATTERN "*.hpp")
 install(DIRECTORY tests/fixtures DESTINATION "${sharedir}/tests")
 install(FILES src/canvas.cpp src/frame.cpp src/composite.cpp src/gpu_settings.cpp src/gpu_settings.hpp src/gpu_emitters.hpp
               src/graph.cpp src/pipeline.cpp src/renderer.cpp DESTINATION "${sharedir}/src")
-install(FILES tools/benchmark.cpp tools/bake.cpp tools/catalogue.ps1 DESTINATION "${sharedir}/tools")
-foreach(guide IN ITEMS Runtime Rendering GPU Performance Modules Pixelux12 Pixelux15 UI Astra)
+install(FILES tools/benchmark.cpp tools/bake.cpp tools/catalogue.ps1 tools/CliHelp.psm1
+    tools/replay.cpp tools/doctor.cpp tools/agent-smoke.py DESTINATION "${sharedir}/tools")
+foreach(guide IN ITEMS Runtime Rendering GPU Performance Modules Pixelux12 Pixelux15 UI Astra Agent Diagnostics)
   set(path "${CMAKE_CURRENT_SOURCE_DIR}/docs/${guide}.md")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
   file(READ "${path}" text)
@@ -30,10 +40,11 @@ foreach(guide IN ITEMS Runtime Rendering GPU Performance Modules Pixelux12 Pixel
   file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/docs/${guide}.md" CONTENT "@text@" @ONLY)
   install(FILES "${CMAKE_CURRENT_BINARY_DIR}/docs/${guide}.md" DESTINATION "${sharedir}/docs")
 endforeach()
-install(FILES docs/Showcase.png docs/Optics.png docs/FourLights.png docs/LumenLake.png
+install(FILES docs/遊び方.txt docs/Showcase.png docs/Optics.png docs/FourLights.png docs/LumenLake.png
               docs/UI.png docs/UI-settings.png docs/UI-modal.png
               docs/BlueNoise.png docs/DualResolution.png docs/Shadow.png
-              docs/performance-480.csv docs/performance-960.csv docs/comparison.csv DESTINATION "${sharedir}/docs")
+              docs/performance-480.csv docs/performance-960.csv docs/comparison.csv
+              docs/verification-1.1.json DESTINATION "${sharedir}/docs")
 # Keep the SDK reference self-contained without embedding the large gallery or videos.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/docs/Effects.md" reference)
 string(REPLACE "](../include/pixelux/" "](../../../${CMAKE_INSTALL_INCLUDEDIR}/pixelux/" reference "${reference}")
@@ -45,7 +56,7 @@ string(REGEX REPLACE "\\[([^]]+)\\]\\(../dist/Pixelux-Effects.html#[0-9]+\\)" "\
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Effects.md" CONTENT "# Pixelux @PROJECT_VERSION@\n\n@reference@" @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/Effects.md" DESTINATION "${sharedir}/docs")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/SDK-index.md" CONTENT
-  "# Pixelux @PROJECT_VERSION@\n\n[SDK](../../README.md) ・ [1.0 の機能と移行手順](docs/Pixelux15.md) ・ [12.0 の機能](docs/Pixelux12.md) ・ [開発ガイド](docs/Runtime.md) ・ [UI](docs/UI.md) ・ [描画](docs/GPU.md) ・ [154項目](docs/Effects.md)\n" @ONLY)
+  "# Pixelux @PROJECT_VERSION@\n\n[SDK](../../README.md) ・ [Agent](docs/Agent.md) ・ [素材検査](docs/Diagnostics.md) ・ [組み込みと移行](docs/Pixelux15.md) ・ [12.0 の機能](docs/Pixelux12.md) ・ [開発ガイド](docs/Runtime.md) ・ [UI](docs/UI.md) ・ [描画](docs/GPU.md) ・ [154項目](docs/Effects.md)\n" @ONLY)
 install(DIRECTORY docs/astra DESTINATION "${sharedir}/docs")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/SDK-index.md" DESTINATION "${sharedir}" RENAME README.md)
 
@@ -69,7 +80,7 @@ elseif(PACKAGE_FIND_VERSION VERSION_GREATER_EQUAL "12" AND
   endif()
 endif()
 ]=])
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/PixeluxConfig.cmake"
+install(FILES cmake/PixeluxDevelopment.cmake cmake/CheckBudget.cmake "${CMAKE_CURRENT_BINARY_DIR}/PixeluxConfig.cmake"
               "${CMAKE_CURRENT_BINARY_DIR}/PixeluxConfigVersion.cmake" DESTINATION "${configdir}")
 
 # The standalone runtime bundle and the installed SDK share the exact same notices.

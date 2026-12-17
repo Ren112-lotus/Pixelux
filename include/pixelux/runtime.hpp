@@ -1,6 +1,9 @@
 #pragma once
 // Convenience include. Individual headers remain usable independently.
 #include <pixelux/pixelux.hpp>
+#include <pixelux/headless.hpp>
+#include <pixelux/tape.hpp>
+#include <pixelux/hash.hpp>
 #include <pixelux/gameplay.hpp>
 #include <pixelux/vfx.hpp>
 #include <pixelux/scene.hpp>

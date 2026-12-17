@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.24)
+foreach(flag IN ITEMS --help --help-json)
+  execute_process(COMMAND "${TOOL}" "${flag}" OUTPUT_VARIABLE out ERROR_VARIABLE err
+    RESULT_VARIABLE status TIMEOUT 10 OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT status STREQUAL "0" OR NOT out MATCHES "${NAME}" OR NOT err STREQUAL "")
+    message(FATAL_ERROR "${NAME} ${flag} failed (${status}) ${out} ${err}")
+  endif()
+endforeach()
+string(JSON tool GET "${out}" tool)
+string(JSON version GET "${out}" version)
+string(JSON usage GET "${out}" usage)
+string(JSON options GET "${out}" options)
+if(NOT tool STREQUAL NAME OR NOT version STREQUAL VERSION OR NOT usage MATCHES "${NAME}" OR
+   NOT options MATCHES "--help-json" OR out MATCHES "[\r\n]")
+  message(FATAL_ERROR "Invalid help for ${NAME} ${out}")
+endif()

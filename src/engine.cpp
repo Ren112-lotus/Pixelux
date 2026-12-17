@@ -1,5 +1,9 @@
 #include "renderer.hpp"
 #include "ui_host.hpp"
+#include <pixelux/tape.hpp>
+#include <pixelux/headless.hpp>
+#include <pixelux/capture.hpp>
+#include "ticks.hpp"
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <chrono>
@@ -99,14 +103,43 @@ std::filesystem::path captureName() {
 }
 } // namespace
 
+std::function<Sprite(Game&,const Context&)> vulkanCapture() {
+    struct Capture {
+        System system;
+        std::unique_ptr<GLFWwindow,decltype(&glfwDestroyWindow)> window{nullptr,glfwDestroyWindow};
+        std::unique_ptr<Renderer> renderer;
+        Capture() {
+            glfwWindowHint(GLFW_CLIENT_API,GLFW_NO_API);
+            glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);
+            window.reset(glfwCreateWindow(640,360,"Pixelux capture",nullptr,nullptr));
+            if(!window) throw std::runtime_error("Cannot open capture window");
+            renderer=std::make_unique<Renderer>(window.get());
+        }
+    };
+    return [state=std::shared_ptr<Capture>{}](Game& game,const Context& context) mutable {
+        if(!state) state=std::make_shared<Capture>();
+        Frame frame;
+        frame.begin(context.resolution,float(context.time));
+        game.draw(frame,context);
+        frame.flushLayers();
+        frame.fx.resetHistory=true;
+        Sprite result;
+        auto read=[&](Size size,std::span<const Color> pixels) {
+            result={size.w,size.h,{pixels.begin(),pixels.end()}};
+        };
+        for(int attempt=0;attempt<3;++attempt) {
+            glfwPollEvents();
+            if(state->renderer->present(frame,context.integerScale,context.pixelPerfect,{},read)) return result;
+        }
+        throw std::runtime_error("Could not acquire a Vulkan capture frame");
+    };
+}
+
 int run(Game& game,const Config& config) {
+    if(config.headless) return runHeadless(game,config);
     FixedClock clock(config.timing,config.startTime);
     Context context{};
-    context.setResolution(config.resolution.w,config.resolution.h);
-    context.integerScale=config.integerScale;
-    context.pixelPerfect=config.pixelPerfect;
-    context.time=clock.time();
-    context.fixedDelta=clock.fixedDelta();
+    detail::beginRun(context,config);
     System system;
     glfwWindowHint(GLFW_CLIENT_API,GLFW_NO_API);
     glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);
@@ -124,13 +157,14 @@ int run(Game& game,const Config& config) {
     auto uiHost=connectUI(w,context);
     Renderer renderer(w);
     if(config.deviceReady) config.deviceReady(renderer.deviceInfo());
-    std::cout<<"Pixelux / Vulkan / "<<renderer.gpu()<<std::endl;
+    // Games can reserve stdout for JSONL, including rendered replay reports.
+    std::clog<<"Pixelux / Vulkan / "<<renderer.gpu()<<'\n';
     Frame frame;
     Rect restore{};
     Size lastSize{};
     bool lastScale=false,fullscreen=false;
     double last=glfwGetTime();
-    bool first=true;
+    bool first=true,finishing=false;
     int frames=0;
     while (!glfwWindowShouldClose(w) && !context.quit) {
         FrameStats stats{};
@@ -145,7 +179,7 @@ int run(Game& game,const Config& config) {
         }
         double now=glfwGetTime();
         if(first) {clock.prime();first=false;}
-        else if(config.limitFrames>0) clock.advanceCapture();
+        else if(config.limitFrames>0 || config.virtualTime) clock.advanceCapture();
         else clock.advance(std::max(0.,now-last));
         context.frameDelta=clock.frameDelta();
         context.droppedSeconds=clock.droppedSeconds();
@@ -153,37 +187,24 @@ int run(Game& game,const Config& config) {
         cursor(w,context);
         double updateStart=glfwGetTime();
         gamepads(context.input,glfwGetWindowAttrib(w,GLFW_FOCUSED)==GLFW_TRUE);
-        context.frameInput=context.input;
-        if(!clock.ready()) {
-            // Input remains queued for the next simulation tick.
-            auto& snapshot=context.frameInput;
-            snapshot.edge.fill(false);
-            snapshot.repeat.fill(false);
-            snapshot.cancelled=false;
-            snapshot.clicked=false;
-            snapshot.clicks.fill(false);
-            snapshot.scroll=0;
-            snapshot.typed.clear();
-            for(auto& pad:snapshot.pads) pad.edge.fill(false);
-        }
-        while (clock.ready() && !context.quit) {
+        if(!context.replaying) context.frameInput=context.input;
+        if(!clock.ready()) detail::clearEdges(context.frameInput);
+        while (clock.ready() && !context.quit && !finishing) {
             auto& in=context.input;
-            if (config.shortcuts && in.pressed(Key::F11)) context.fullscreen=!context.fullscreen;
-            if (config.shortcuts && in.pressed(Key::F12)) context.capture=captureName();
-            if (config.shortcuts && !uiHost->editing && in.pressed(Key::I)) context.integerScale=!context.integerScale;
-            game.update(context,clock.fixedDelta());
-            in.edge.fill(false);
-            in.repeat.fill(false);
-            in.cancelled=false;
-            in.clicked=false;
-            in.typed.clear();
-            in.clicks.fill(false);
-            for(auto& pad:in.pads) pad.edge.fill(false);
-            in.scroll=0;
+            if(context.replaying && (in.pressed(Key::Escape) || context.tick>=config.replay->size())) {
+                context.replaying=false;
+                in.edge[size_t(Key::Escape)]=false;
+                if(config.quitAfterReplay) {finishing=true;break;}
+            }
+            if(config.shortcuts && !context.replaying) {
+                if(in.pressed(Key::F11)) context.fullscreen=!context.fullscreen;
+                if(in.pressed(Key::F12)) context.capture=captureName();
+                if(!uiHost->editing && in.pressed(Key::I)) context.integerScale=!context.integerScale;
+            }
+            if(!detail::updateTick(game,context,config,stats.updateSteps==0)) {finishing=true;break;}
             clock.consume();
             ++stats.updateSteps;
-            context.tick=clock.tick();
-            context.time=clock.time();
+            finishing=detail::finished(context,config);
         }
         if (context.quit) break;
         context.interpolation=clock.interpolation();
@@ -198,23 +219,25 @@ int run(Game& game,const Config& config) {
                         +(lastScale?"  [Integer]":"  [Fit]")+"  |  Vulkan";
             glfwSetWindowTitle(w,title.c_str());
         }
-        double drawStart=glfwGetTime();
-        frame.begin(context.resolution,float(context.time));
-        uiHost->editing=false;
-        game.draw(frame,context);
-        frame.flushLayers();
-        stats.drawMs=(glfwGetTime()-drawStart)*1000;
-        stats.frame=uint64_t(frames);
-        stats.tick=clock.tick();
-        stats.droppedSeconds=clock.droppedSeconds();
-        if (config.limitFrames && frames+1==config.limitFrames && !config.capture.empty())
-            context.capture=config.capture;
-        if (!renderer.present(frame,context.integerScale,context.pixelPerfect,context.capture,
-                              config.readback,config.profile?&stats:nullptr)) continue;
-        if(config.profile) config.profile(stats);
-        context.capture.clear();
-        if (frames==0 && !config.hidden) glfwShowWindow(w);
-        if (config.limitFrames && frames+1>=config.limitFrames) break;
+        const bool last=finishing || (config.limitFrames && frames+1>=config.limitFrames);
+        if (last && !config.capture.empty()) context.capture=config.capture;
+        if (!config.drawOnDemand || !context.capture.empty() || config.readback) {
+            double drawStart=glfwGetTime();
+            frame.begin(context.resolution,float(context.time));
+            uiHost->editing=false;
+            game.draw(frame,context);
+            frame.flushLayers();
+            stats.drawMs=(glfwGetTime()-drawStart)*1000;
+            stats.frame=uint64_t(frames);
+            stats.tick=clock.tick();
+            stats.droppedSeconds=clock.droppedSeconds();
+            if (!renderer.present(frame,context.integerScale,context.pixelPerfect,context.capture,
+                                  config.readback,config.profile?&stats:nullptr)) continue;
+            if(config.profile) config.profile(stats);
+            context.capture.clear();
+            if (frames==0 && !config.hidden) glfwShowWindow(w);
+        }
+        if (last) break;
         ++frames;
     }
     return 0;

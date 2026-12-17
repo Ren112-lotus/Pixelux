@@ -5,8 +5,23 @@
 
 namespace px {
 using Json=nlohmann::json;
+// JSON parsers can store a positive integer above INT64_MAX. Comparing it
+// directly to a signed lower bound can first wrap that value to a negative.
+inline bool inIntegerRange(const Json& value,int64_t low,int64_t high) {
+    if(value.is_number_unsigned()) {
+        const auto n=value.get<uint64_t>();
+        return high>=0 && n<=uint64_t(high) && (low<=0 || n>=uint64_t(low));
+    }
+    if(!value.is_number_integer()) return false;
+    const auto n=value.get<int64_t>();
+    return n>=low && n<=high;
+}
 Json readJson(const std::filesystem::path& file,size_t maxBytes=64*1024*1024);
 void writeJson(const std::filesystem::path& file,const Json& data);
+// Check all destinations before opening or truncating any output. Empty
+// optional paths are ignored. Existing aliases (including hard links) count.
+void checkOutputPaths(const std::vector<std::filesystem::path>& outputs,
+                      const std::vector<std::filesystem::path>& inputs={});
 void to_json(Json&,const Vec2&);
 void from_json(const Json&,Vec2&);
 void to_json(Json&,const Transform&);

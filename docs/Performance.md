@@ -2,6 +2,52 @@
 
 [開発ガイド](Runtime.md) ・ [GPU 描画](GPU.md) ・ [計測コード](../tools/benchmark.cpp)
 
+## 更新負荷を JSON で調べる
+
+`PixeluxAgent --ticks 1200 --profile perf.json` で最大 1024 仮想フレームの計測を保存できます。[常駐操作](Agent.md) の `{"cmd":"perf"}` は直近最大 1024 更新を集計します。描画を含むゲームでは `Config::profile` に渡された `FrameStats` を `std::deque` に保存し、`px::performanceReport(history, 1000.0 / 60)` に渡します。第 2 引数は 1 サンプルの予算（ms）です。`<pixelux/performance.hpp>` と `Pixelux::Observation` を使います。
+
+`cpu` は更新・描画準備・コマンド記録の合計、`gpu` は取得できた GPU タイムスタンプです。測れない値は `null` です。`stages` は平均ミリ秒の大きい順で、各区間の p95 と最大値も示します。`overBudget` は CPU と GPU の長い方が予算を超えた回数です。`worstTick`、`peakAllocatedBytes`、`peakUploadedBytes` で重い時点とメモリ使用量を調べられます。CPU と GPU は重なって動くため合計してフレーム時間にしません。`limitingSide` は平均値による目安であり、GPU の時間がないときの `cpu-only` は GPU 側の余裕を意味しません。
+
+## 1.1 の起動と実行ファイルの上限
+
+2026年12月16日、Windows x64、Ryzen 7 9800X3D、Radeon RX 9070 XT、GCC 15.2、Ninja、Release で測定しました。[全サンプル](verification-1.1.json) は同時ビルドを止め、1 回の予熱後に別プロセスを 15 回起動した値です。時間にはプロセス生成、1 フレームの処理、終了を含みます。サイズは strip 前の実行ファイル単体で、音源や配布 ZIP を含みません。
+
+| 対象 | バイト | 起動中央値 | p95 | サイズ上限 | 時間上限 |
+|---|---:|---:|---:|---:|---:|
+| PixeluxAgent、CPU 実行 | 5,049,229 | 7 ms | 8 ms | 6 MiB | 100 ms |
+| 白凪 0.13.9 通常版、CPU 実行 | 15,269,722 | 25 ms | 28 ms | 18 MiB | 200 ms |
+| 白凪 0.13.9 CPU 専用版 | 13,201,076 | 23 ms | 25 ms | 16 MiB | 200 ms |
+| 白凪通常版、Vulkan で PNG 1 枚 | 同上の通常版 | 294 ms | 340 ms | 通常版と共通 | 1,400 ms |
+
+サイズの基準は実測の 1.2 倍を 1 MiB 単位、時間は p95 の 4 倍を 100 ms 単位で切り上げました。白凪の CPU 実行は遅い方の p95 を共通に使います。15 回の最近順位法では p95 は最大値です。実機負荷やドライバー差に余裕を持たせた回帰検査で、他の PC での起動時間の保証値ではありません。
+
+Release と MinSizeRel の CTest は 1 回の予熱と 5 回の本測定を直列に行い、サイズか時間の中央値が固定上限を超えると失敗します。レポートはビルド先の `agent_budget.json`、白凪では `startup_budget.json` と `vulkan_budget.json` に残ります。起動失敗やタイムアウトも失敗です。`suggestedMaxBytes` と `suggestedMaxMs` は再調整用の参考値です。
+
+```powershell
+ctest --test-dir build/game -L performance --output-on-failure
+$exe = (Resolve-Path ./build/game/PixeluxAgent.exe).Path
+cmake "-DPROGRAM=$exe" "-DARGS=--headless;--frames;1" -DRUNS=15 "-DREPORT=build/startup.json" -P cmake/CheckBudget.cmake
+```
+
+上限は CMake の `PIXELUX_AGENT_MAX_BYTES`、`PIXELUX_AGENT_MAX_MS`、白凪の `SHIRANAGI_MAX_BYTES`、`SHIRANAGI_HEADLESS_MAX_BYTES`、`SHIRANAGI_MAX_STARTUP_MS`、`SHIRANAGI_MAX_VULKAN_MS` で調整できます。0 でその項目の上限判定を省略できます。白凪の Vulkan 検査は `SHIRANAGI_TEST_VULKAN=ON` のときだけ有効です。
+
+## 編集から動作確認までの時間
+
+白凪のソースを別ディレクトリに写し、対象ファイルにコメントを追加して、再ビルド後に `--frames 1 --capture startup.png` で 1 枚保存しました。数値は並列 6、コンパイラキャッシュなし、ウォームビルドの中央値です。変更前は 3 回、変更後は 5 回ずつ測定しました。
+
+| 変更ファイル | ビルド前→後 | 編集から PNG 保存までの合計 前→後 |
+|---|---:|---:|
+| `fighter.cpp` | 1.602 → 1.130 秒 | 2.062 → 1.629 秒 |
+| `stage.hpp` | 5.163 → 1.949 秒 | 5.633 → 2.447 秒 |
+
+ステージの型と読み取り窓口を分離し、JSON の照合や起動処理の再コンパイルを削減しました。音声の配置はコンパイルと並行します。`data.hpp` の公開 API は `Json` を直接使うため型を維持し、エンジン内では JSON のプリコンパイル済みヘッダーを共有しました。白凪の描画・移動側の共通ヘッダーからは JSON を外しました。結果はこれらの変更の合計です。
+
+```powershell
+./tools/measure-build.ps1 -Game ../Shiranagi -Pch -Jobs 6 -Runs 5 -Label local
+```
+
+ソース版の `build/measure-*/measure.json` に各回の秒数が残ります。`-Pch` を外すと事前コンパイルなしで比較できます。CMake では `PIXELUX_USE_PCH`（Pixelux は既定 OFF、白凪は ON）を使います。導入済みなら `PIXELUX_COMPILER_CACHE=ccache` または `sccache` を選べます。今回の計測にはどちらも使っていません。
+
 ## 11種類の負荷を比較する
 
 `PixeluxBench` はウィンドウを隠して描画し、各条件で最初の12フレームを除外します。実行ごとに CSV を指定できます。幅、高さ、計測フレーム数はまとめて指定してください。省略時は 480×270、60フレームです。

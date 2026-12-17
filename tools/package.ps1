@@ -1,12 +1,21 @@
-param([string]$Build="build/game")
+param([string]$Build="build/game",
+    [Alias('Help','-help')][switch]$HelpText,
+    [Alias('help-json','-help-json')][switch]$HelpJson
+)
 $ErrorActionPreference='Stop'
+if($HelpText -or $HelpJson -or $Build -in '--help','--help-json') {
+    Import-Module (Join-Path $PSScriptRoot 'CliHelp.psm1')
+    Write-PixeluxHelp $MyInvocation.MyCommand 'Package Windows executables and license notices.' ($HelpJson -or $Build -eq '--help-json')
+    return
+}
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $bin=[IO.Path]::GetFullPath($Build,$root)
 $dist=Join-Path $root 'dist'
 $dest=Join-Path $dist 'Pixelux'
 $licenses=Join-Path $dest 'licenses'
 New-Item -ItemType Directory -Path "$licenses" -Force | Out-Null
-foreach($app in 'PixeluxShowcase.exe','PixeluxUI.exe','PixeluxGallery.exe','LumenLake.exe','PixeluxStarter.exe','PixeluxRuntime.exe','PixeluxBench.exe','PixeluxBake.exe') {
+foreach($app in 'PixeluxShowcase.exe','PixeluxUI.exe','PixeluxGallery.exe','LumenLake.exe','PixeluxStarter.exe',
+        'PixeluxRuntime.exe','PixeluxBench.exe','PixeluxBake.exe','PixeluxAgent.exe','PixeluxDoctor.exe','PixeluxReplay.exe') {
     $target=Join-Path $dest $app
     Copy-Item -LiteralPath (Join-Path $bin $app) -Destination $target -Force
     if (Get-Command strip -ErrorAction SilentlyContinue) {

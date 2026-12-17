@@ -1,0 +1,24 @@
+# Pixelux 1.1
+
+> C++20 製 2D エンジン。固定ティックのシミュレーション、ローカル JSONL 制御、Vulkan 描画を個別に利用できます。
+
+## 開発と自動検証
+
+- [作業手順](AGENTS.md) — ビルド、テスト、変更時の注意
+- [概要](README.md) — サンプルと利用方法
+- [Agent](docs/Agent.md) — 標準入出力、状態、入力テープ、差分、CPU 実行、条件での停止と抽出、判定の重ね描き、画像比較
+- [診断](docs/Diagnostics.md) — PixeluxDoctor、PNG と JSON、HotReload
+- [計測](docs/Performance.md) — 性能レポート、ビルド時間、上限チェック
+- [開発ガイド](docs/Runtime.md) — シーン、ECS、入力、素材、物理、音声、Lua
+- [組み込みと移行](docs/Pixelux15.md) — CMake コンポーネントと互換性
+- [旧開発版の機能](docs/Pixelux12.md) — 8〜12 の変更履歴
+
+## 描画とゲーム
+
+- [描画](docs/Rendering.md) — CPU 画布と描画の流れ
+- [GPU](docs/GPU.md) — スプライト、間接光、描画グラフ
+- [エフェクト](docs/Effects.md) — 154 項目と対応 API
+- [UI](docs/UI.md) — ウィジェット、文字、入力
+- [環境モジュール](docs/Modules.md) — 地形、流体、植生、手続き生成
+- [Astra](docs/Astra.md) — ゲームへの応用例
+- [実行版の操作](docs/遊び方.txt) — 収録デモとツール

@@ -1,6 +1,15 @@
 #requires -Version 7.2
-param([ValidateRange(1,256)][int]$Jobs=8)
+param([string]$Jobs='8',
+    [Alias('Help','-help')][switch]$HelpText,
+    [Alias('help-json','-help-json')][switch]$HelpJson
+)
 $ErrorActionPreference='Stop'
+if($HelpText -or $HelpJson -or $Jobs -in '--help','--help-json') {
+    Import-Module (Join-Path $PSScriptRoot 'CliHelp.psm1')
+    Write-PixeluxHelp $MyInvocation.MyCommand 'Check archive hashes and rebuild desktop and CPU-only SDK consumers.' ($HelpJson -or $Jobs -eq '--help-json')
+    return
+}
+if($Jobs -notmatch '^[0-9]+$' -or [int]$Jobs -notin 1..256) {throw 'Jobs must be between 1 and 256'}
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $dist=Join-Path $root 'dist'
 $work=Join-Path $root ('build/verify-'+[guid]::NewGuid().ToString('N').Substring(0,8))
@@ -37,14 +46,31 @@ $minimal=Join-Path $work 'minimal'
 foreach($name in 'Pixelux-SDK-MinGW-x64.zip','Pixelux-Windows-x64.zip') {
     Assert-PixeluxMatch (Join-Path $dist $name) (Join-Path $full "dist/$name")
 }
-foreach($name in 'PixeluxShowcase','PixeluxGallery','PixeluxStarter','PixeluxRuntime','PixeluxUI','PixeluxBake','PixeluxBench','LumenLake') {
+foreach($name in 'PixeluxShowcase','PixeluxGallery','PixeluxStarter','PixeluxRuntime','PixeluxUI',
+        'PixeluxBake','PixeluxBench','LumenLake','PixeluxDoctor','PixeluxAgent','PixeluxReplay') {
     Assert-PixeluxMatch "$win/$name.exe" "$full/dist/Pixelux/$name.exe"
+    $help=Invoke-PixeluxCheck "$win/$name.exe" @('--help-json') | ConvertFrom-Json
+    if($help.tool -ne $name -or !$help.version) {throw "Invalid help for $name"}
 }
 foreach($file in 'include/pixelux/pipeline.hpp','include/pixelux/version.hpp','share/Pixelux/docs/Pixelux15.md',
+                  'include/pixelux/agent.hpp','include/pixelux/observation.hpp','include/pixelux/headless.hpp',
+                  'include/pixelux/hash.hpp','include/pixelux/tape.hpp','include/pixelux/diagnostics.hpp',
+                  'include/pixelux/performance.hpp','include/pixelux/capture.hpp','include/pixelux/reload.hpp',
+                  'bin/PixeluxDoctor.exe','bin/PixeluxReplay.exe','bin/PixeluxAgent.exe','AGENTS.md','llms.txt',
+                  'share/Pixelux/docs/Agent.md','share/Pixelux/docs/Diagnostics.md','share/Pixelux/tools/agent-smoke.py',
                   'share/Pixelux/docs/FourLights.png','include/pixelux/quality.hpp','include/pixelux/controller.hpp','share/Pixelux/docs/Pixelux12.md',
                   'share/Pixelux/docs/Showcase.png','share/Pixelux/docs/Astra.md','bin/PixeluxBake.exe') {
     if(!(Test-Path -LiteralPath (Join-Path $sdk $file))) {throw "Missing SDK file $file"}
 }
+foreach($name in 'AGENTS.md','llms.txt','docs/Agent.md','docs/Diagnostics.md','tools/measure-build.ps1') {
+    Assert-PixeluxMatch "$root/$name" "$full/$name"
+}
+Invoke-PixeluxCheck "$win/PixeluxAgent.exe" @('--ticks','120','--record',"$work/game.tape",'--hash',"$work/ref.jsonl")
+Invoke-PixeluxCheck "$sdk/bin/PixeluxReplay.exe" @('inspect',"$work/game.tape")
+Invoke-PixeluxCheck "$sdk/bin/PixeluxAgent.exe" @('--replay',"$work/game.tape",'--verify',"$work/ref.jsonl",'--hash',"$work/sdk.jsonl")
+Invoke-PixeluxCheck "$win/PixeluxReplay.exe" @('diff',"$work/ref.jsonl","$work/sdk.jsonl")
+Assert-PixeluxMatch "$work/ref.jsonl" "$work/sdk.jsonl"
+Invoke-PixeluxCheck "$sdk/bin/PixeluxDoctor.exe" @('--json',"$full/docs/astra")
 Invoke-PixeluxCheck "$win/PixeluxShowcase.exe" @('--check')
 Invoke-PixeluxCheck "$win/PixeluxShowcase.exe" @('--capture',"$work/win.png")
 Invoke-PixeluxCheck "$win/PixeluxShowcase.exe" @('--mode','15','--capture',"$work/lights.png")
@@ -59,6 +85,7 @@ Assert-PixeluxMatch "$work/win.png" "$work/sdk.png"
 Invoke-PixeluxCheck "$consumer/PixeluxShowcase.exe" @('--mode','15','--capture',"$work/lights-sdk.png")
 Assert-PixeluxMatch "$work/lights.png" "$work/lights-sdk.png"
 Invoke-PixeluxCheck "$consumer/Inspect.exe" @()
+Invoke-PixeluxCheck "$consumer/Agent.exe" @('--replay',"$work/game.tape",'--verify',"$work/ref.jsonl")
 Invoke-PixeluxCheck cmake @('-S',"$full/tests/legacy",'-B',"$work/legacy",'-G','Ninja',
     '-DCMAKE_BUILD_TYPE=Release',"-DCMAKE_PREFIX_PATH=$sdk")
 Invoke-PixeluxCheck cmake @('--build',"$work/legacy",'--parallel',$Jobs)
@@ -88,7 +115,7 @@ Invoke-PixeluxCheck cmake @('-S',$full,'-B',$cpu,'-G','Ninja','-DCMAKE_BUILD_TYP
 foreach($name in 'glfw','headers','vkloader','px_box2d','px_miniaudio','px_lua') {
     if(Test-Path -LiteralPath "$cpu/_deps/$name-src"){throw "Unexpected dependency $name in CPU build"}
 }
-Invoke-PixeluxCheck cmake @('--build',$cpu,'--parallel',$Jobs,'--target','all','pixelux_headers')
+Invoke-PixeluxCheck cmake @('--build',$cpu,'--parallel',$Jobs,'--target','all','pixelux_headers','pixelux_guide')
 Invoke-PixeluxCheck ctest @('--test-dir',$cpu,'--output-on-failure')
 Invoke-PixeluxCheck cmake @('--install',$cpu,'--prefix',$cpuKit)
 foreach($kit in @($sdk,$cpuKit)) {
@@ -103,4 +130,5 @@ Invoke-PixeluxCheck cmake @('-S',"$cpuKit/share/Pixelux/sample",'-B',"$work/insp
     '-DCMAKE_BUILD_TYPE=Release',"-DCMAKE_PREFIX_PATH=$cpuKit")
 Invoke-PixeluxCheck cmake @('--build',"$work/inspection",'--parallel',$Jobs)
 Invoke-PixeluxCheck "$work/inspection/Inspect.exe" @()
+Invoke-PixeluxCheck "$work/inspection/Agent.exe" @('--replay',"$work/game.tape",'--verify',"$work/ref.jsonl")
 Write-Output "Release verified in $work"

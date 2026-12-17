@@ -5,11 +5,12 @@
 namespace px {
 enum class BodyKind { Static, Kinematic, Dynamic };
 struct BodyId {
-    uint64_t id=0;
+    uint64_t id=0; // allocated locally, deterministic for the same operation order
+    uint64_t owner=0; // opaque lifetime guard, excluded from serialized state
     explicit operator bool() const { return id!=0; }
     bool operator==(const BodyId&) const =default;
 };
-struct JointId { uint64_t id=0; };
+struct JointId { uint64_t id=0,owner=0; };
 struct RigidBody { BodyId id; };
 struct BodySpec {
     BodyKind kind=BodyKind::Dynamic;

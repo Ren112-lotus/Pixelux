@@ -2,6 +2,46 @@
 #include <pixelux/data.hpp>
 
 namespace px {
+namespace {
+struct Named {std::string_view name;int code;};
+constexpr Named keyNames[]={
+    {"Space",32},{"Minus",45},{"Plus",61},
+    {"Num0",48},{"Num1",49},{"Num2",50},{"Num3",51},{"Num4",52},{"Num5",53},{"Num6",54},{"Num7",55},{"Num8",56},{"Num9",57},
+    {"Escape",256},{"Enter",257},{"Tab",258},{"Backspace",259},{"Insert",260},{"Delete",261},
+    {"Right",262},{"Left",263},{"Down",264},{"Up",265},{"PageUp",266},{"PageDown",267},{"Home",268},{"End",269},
+    {"F1",290},{"F2",291},{"F3",292},{"F4",293},{"F5",294},{"F6",295},{"F7",296},{"F8",297},{"F9",298},{"F10",299},
+    {"F11",300},{"F12",301},{"Shift",340},{"Control",341},{"Alt",342},{"Super",343},
+    {"RightShift",344},{"RightControl",345},{"RightAlt",346},{"RightSuper",347}};
+static_assert(int(Key::End)==269 && int(Key::F12)==301 && int(Key::RightSuper)==347 && int(Key::Num9)==57);
+constexpr Named mouseNames[]={{"Left",0},{"Right",1},{"Middle",2}};
+constexpr Named padNames[]={{"A",0},{"B",1},{"X",2},{"Y",3},{"LB",4},{"RB",5},{"Back",6},{"Start",7},{"Guide",8},
+    {"LeftStick",9},{"RightStick",10},{"Up",11},{"Right",12},{"Down",13},{"Left",14}};
+static_assert(int(PadButton::Left)==14);
+bool sameName(std::string_view a,std::string_view b) {
+    const auto lower=[](char c) {return c>='A' && c<='Z'?char(c+32):c;};
+    return a.size()==b.size() && std::equal(a.begin(),a.end(),b.begin(),[&](char x,char y){return lower(x)==lower(y);});
+}
+int find(std::span<const Named> names,std::string_view name) {
+    for(const auto& n:names) if(sameName(n.name,name)) return n.code;
+    return -1;
+}
+} // namespace
+int keyCode(std::string_view name) {
+    if(name.size()==1) {
+        const char c=name[0];
+        if(c>='a' && c<='z') return c-32;
+        if(c>='A' && c<='Z') return c;
+    }
+    return find(keyNames,name);
+}
+int mouseCode(std::string_view name) {return find(mouseNames,name);}
+int padCode(std::string_view name) {return find(padNames,name);}
+std::string_view keyName(int code) {
+    static constexpr std::string_view letters="ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    if(code>='A' && code<='Z') return letters.substr(size_t(code-'A'),1);
+    for(const auto& n:keyNames) if(n.code==code) return n.name;
+    return {};
+}
 std::optional<Binding> captureBinding(const Input& in,const Input& previous,float threshold) {
     if(!(threshold>0 && threshold<=1)) throw std::invalid_argument("Invalid capture threshold");
     auto key=[&](int code) {return in.edge[code] || (in.held[code]&&!previous.held[code]);};

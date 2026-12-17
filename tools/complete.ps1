@@ -1,6 +1,14 @@
 #requires -Version 7.2
-param([string]$Build='build/game', [string]$ArchiveDir='')
+param([string]$Build='build/game', [string]$ArchiveDir='',
+    [Alias('Help','-help')][switch]$HelpText,
+    [Alias('help-json','-help-json')][switch]$HelpJson
+)
 $ErrorActionPreference='Stop'
+if($HelpText -or $HelpJson -or $Build -in '--help','--help-json') {
+    Import-Module (Join-Path $PSScriptRoot 'CliHelp.psm1')
+    Write-PixeluxHelp $MyInvocation.MyCommand 'Create the source, SDK and runtime archives with SHA-256 checksums.' ($HelpJson -or $Build -eq '--help-json')
+    return
+}
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if(!$ArchiveDir) {
     $ArchiveDir=if(Test-Path -LiteralPath (Join-Path $root 'vendor')){'vendor'}else{'build/deps'}
@@ -21,7 +29,7 @@ if(!(Test-Path -LiteralPath (Join-Path $root 'dist/Pixelux-Effects.html'))) {
 }
 & (Join-Path $PSScriptRoot 'package.ps1') -Build $Build
 & (Join-Path $PSScriptRoot 'sdk.ps1') -Build $Build
-$include='.gitattributes','.gitignore','CMakeLists.txt','README.md','cmake','docs','examples','include','shaders','src',
+$include='.gitattributes','.gitignore','CMakeLists.txt','README.md','AGENTS.md','llms.txt','cmake','docs','examples','include','shaders','src',
          'tests','tools','dist/Pixelux','dist/Pixelux-Windows-x64.zip','dist/Pixelux-SDK-MinGW-x64.zip',
          'dist/Pixelux-Effects.html'
 $dist=Join-Path $root 'dist'

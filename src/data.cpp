@@ -28,6 +28,25 @@ uint32_t checksum(std::string_view bytes) {
     return ~crc;
 }
 }
+void checkOutputPaths(const std::vector<std::filesystem::path>& outputs,
+                      const std::vector<std::filesystem::path>& inputs) {
+    namespace fs=std::filesystem;
+    std::vector<fs::path> paths;
+    auto canonical=[](const fs::path& p) {return fs::weakly_canonical(fs::absolute(p));};
+    for(const auto& p:inputs) if(!p.empty()) paths.push_back(canonical(p));
+    for(const auto& p:outputs) if(!p.empty()) {
+        const auto path=canonical(p);
+        for(const auto& old:paths) {
+            bool same=path==old;
+#ifdef _WIN32
+            same=same || CompareStringOrdinal(path.c_str(),-1,old.c_str(),-1,TRUE)==CSTR_EQUAL;
+#endif
+            if(same || (fs::exists(path) && fs::exists(old) && fs::equivalent(path,old)))
+                throw std::invalid_argument("Output path conflicts with another file: "+p.string());
+        }
+        paths.push_back(path);
+    }
+}
 Json readJson(const std::filesystem::path& file,size_t maxBytes) {
     std::ifstream f(file,std::ios::binary|std::ios::ate);
     if(!f) throw std::runtime_error("Cannot open JSON file");

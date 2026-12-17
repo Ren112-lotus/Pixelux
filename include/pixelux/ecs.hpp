@@ -30,6 +30,9 @@ struct Transform {
 struct Entity {
     uint32_t index=0, generation=0;
     uint64_t owner=0;
+    // Stable across otherwise identical worlds. The owner is only a lifetime
+    // guard and must never enter a replay hash.
+    uint64_t localId() const {return (uint64_t(generation)<<32)|index;}
     explicit operator bool() const { return owner!=0; }
     bool operator==(const Entity&) const = default;
 };

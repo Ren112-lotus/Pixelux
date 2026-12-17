@@ -1,5 +1,13 @@
-param([string]$Build='build/game')
+param([string]$Build='build/game',
+    [Alias('Help','-help')][switch]$HelpText,
+    [Alias('help-json','-help-json')][switch]$HelpJson
+)
 $ErrorActionPreference='Stop'
+if($HelpText -or $HelpJson -or $Build -in '--help','--help-json') {
+    Import-Module (Join-Path $PSScriptRoot 'CliHelp.psm1')
+    Write-PixeluxHelp $MyInvocation.MyCommand 'Render the gallery application icon.' ($HelpJson -or $Build -eq '--help-json')
+    return
+}
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $bin=Join-Path $root $Build
 $icons=Join-Path $bin 'gallery-branding'

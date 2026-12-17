@@ -1,4 +1,4 @@
-Pixelux 1.0   •   エフェクトギャラリーと動作例
+Pixelux 1.1   •   エフェクトギャラリーと動作例
 
 PixeluxShowcase.exe で、月夜の湖にかかる光や材質を比較できます。
   左を1回押すと15番「四つの光」に移動します。
@@ -14,6 +14,13 @@ PixeluxShowcase.exe で、月夜の湖にかかる光や材質を比較できま
   F1                            計測とコンソール。help と入力して Enter
   F11 / F12                     全画面切り替え・PNG 保存
   Esc                           コンソールを閉じる・終了
+
+PixeluxAgent.exe --agent は標準入力からゲームを操作します。1 行ずつ送信してください。
+  {"cmd":"step","ticks":30,"input":{"axis":1},"capture":"walk.png"}
+  {"cmd":"quit"}
+PixeluxReplay.exe はテープの情報とハッシュの差を調べます。
+PixeluxDoctor.exe は PNG・JSON・素材パックを検査します。
+各コマンドの --help または --help-json で使い方を確認できます。
 
 PixeluxBake.exe はコマンドラインから素材のアトラス化、法線生成、圧縮を行います。
 

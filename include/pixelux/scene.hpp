@@ -53,6 +53,6 @@ private:
     float poll_=0;
     bool reset_=true,closing_=false;
     std::string error_;
-    void transition();
+    void transition(Context&);
 };
 } // namespace px

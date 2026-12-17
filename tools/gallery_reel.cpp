@@ -1,3 +1,4 @@
+#include "../examples/cli_help.hpp"
 #include "gallery/controls.hpp"
 #include "gallery/artifacts.hpp"
 #include <cmath>
@@ -72,6 +73,9 @@ void saveBranding(const std::filesystem::path& directory) {
 }
 
 int main(int argc,char** argv) try {
+    constexpr std::string_view usage=
+        "pixelux_gallery_reel --rgba | --icons folder\n";
+    if(argc==2 && px::cli::help(argv[1],usage)) return 0;
     if(argc==3 && std::string_view(argv[1])=="--icons") {saveBranding(argv[2]);return 0;}
     if(argc!=2 || std::string_view(argv[1])!="--rgba") {
         std::cerr<<"Use tools/record-gallery.ps1 to pipe RGBA video into ffmpeg.\n";

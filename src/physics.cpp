@@ -5,7 +5,7 @@
 
 namespace px {
 namespace {
-uint64_t nextId() {
+uint64_t nextPhysicsOwner() {
     static std::atomic_uint64_t next{1};
     return next.fetch_add(1,std::memory_order_relaxed);
 }
@@ -30,6 +30,8 @@ Shape Shape::box(Vec2 size,Vec2 offset) { return {Type::Box,size,offset}; }
 Shape Shape::circle(float r,Vec2 offset) { return {Type::Circle,{2*r,2*r},offset}; }
 Shape Shape::polygon(std::vector<Vec2> convex) { return {Type::Polygon,{},{},std::move(convex)}; }
 struct Physics2D::Impl final : b2ContactListener {
+    const uint64_t owner=nextPhysicsOwner();
+    uint64_t nextBody=1,nextJoint=1;
     float scale;
     std::map<uint64_t,Binding2D> bodies;
     std::map<uint64_t,b2Joint*> joints;
@@ -37,7 +39,10 @@ struct Physics2D::Impl final : b2ContactListener {
     b2World world;
     Impl(Vec2 g,float s):scale(s),world(box(g,s)) {world.SetContactListener(this);}
     ~Impl() override { world.SetContactListener(nullptr); }
-    b2Body* get(BodyId id) const { return bodies.at(id.id).body; }
+    b2Body* get(BodyId id) const {
+        if(id.owner!=owner) throw std::out_of_range("Body belongs to another physics world");
+        return bodies.at(id.id).body;
+    }
     void event(b2Contact* c,bool began) {
         auto* f=c->GetFixtureA();
         auto* g=c->GetFixtureB();
@@ -79,7 +84,7 @@ BodyId Physics2D::create(const BodySpec& body,const Shape& shape) {
     def.bullet=body.continuous;
     def.linearDamping=body.linearDamping;
     def.angularDamping=body.angularDamping;
-    BodyId id{nextId()};
+    BodyId id{p_->nextBody++,p_->owner};
     auto& state=p_->bodies[id.id];
     state.id=id;
     def.userData.pointer=reinterpret_cast<uintptr_t>(&state);
@@ -145,11 +150,13 @@ BodyId Physics2D::attach(World& w,Entity e,BodySpec spec,const Shape& shape) {
     return id;
 }
 bool Physics2D::destroy(BodyId id) {
+    if(id.owner!=p_->owner) return false;
     if(auto it=p_->bodies.find(id.id);it!=p_->bodies.end() && it->second.entity)
         throw std::logic_error("Detach the entity from its physics world first");
     return discard(id);
 }
 bool Physics2D::discard(BodyId id) {
+    if(id.owner!=p_->owner) return false;
     auto it=p_->bodies.find(id.id);
     if(it==p_->bodies.end()) return false;
     auto* b=it->second.body;
@@ -160,11 +167,11 @@ bool Physics2D::discard(BodyId id) {
 }
 void Physics2D::detach(World& w,Entity e) {
     auto id=w.get<RigidBody>(e).id;
-    if(p_->bodies.at(id.id).entity!=e) throw std::invalid_argument("Mismatched body");
+    if(!valid(id) || p_->bodies.at(id.id).entity!=e) throw std::invalid_argument("Mismatched body");
     w.remove<RigidBody>(e);
     discard(id);
 }
-bool Physics2D::valid(BodyId id) const {return p_->bodies.contains(id.id);}
+bool Physics2D::valid(BodyId id) const {return id.owner==p_->owner && p_->bodies.contains(id.id);}
 size_t Physics2D::count() const {return p_->bodies.size();}
 Vec2 Physics2D::position(BodyId id) const {return pixel(p_->get(id)->GetPosition(),p_->scale);}
 Vec2 Physics2D::velocity(BodyId id) const {return pixel(p_->get(id)->GetLinearVelocity(),p_->scale);}
@@ -200,7 +207,7 @@ JointId Physics2D::link(BodyId a,BodyId b,Vec2 start,Vec2 end,float hz,float rat
         link.maxLength=FLT_MAX;
         b2LinearStiffness(link.stiffness,link.damping,hz,ratio,link.bodyA,link.bodyB);
     }
-    JointId id{nextId()};
+    JointId id{p_->nextJoint++,p_->owner};
     p_->joints[id.id]=p_->world.CreateJoint(&link);
     return id;
 }
@@ -208,11 +215,12 @@ JointId Physics2D::hinge(BodyId a,BodyId b,Vec2 anchor) {
     if(a==b) throw std::invalid_argument("A hinge requires two distinct bodies");
     b2RevoluteJointDef link;
     link.Initialize(p_->get(a),p_->get(b),box(anchor,p_->scale));
-    JointId id{nextId()};
+    JointId id{p_->nextJoint++,p_->owner};
     p_->joints[id.id]=p_->world.CreateJoint(&link);
     return id;
 }
 bool Physics2D::unlink(JointId id) {
+    if(id.owner!=p_->owner) return false;
     auto it=p_->joints.find(id.id);
     if(it==p_->joints.end()) return false;
     p_->world.DestroyJoint(it->second);

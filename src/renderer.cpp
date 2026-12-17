@@ -81,7 +81,8 @@ struct Renderer::Impl {
             Sprite shot{output.w,output.h,{}};
             shot.pixels.assign(pixels,pixels+size_t(output.w)*output.h);
             shot.save(capture);
-            std::cout<<"Saved "<<capture<<" ("<<output.w<<" x "<<output.h<<")\n";
+            const auto name=capture.u8string();
+            std::clog<<"Saved "<<std::string(name.begin(),name.end())<<" ("<<output.w<<" x "<<output.h<<")\n";
         }
         return true;
     }

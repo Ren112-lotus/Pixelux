@@ -1,4 +1,8 @@
-# Pixelux 1.0.1
+# Pixelux 1.1.0
+
+ゲームを起動したまま入力を送り、指定したティック数だけ進め、座標や衝突を読み取れます。入力テープを再生すると、最初に状態が変わったティックと部位を調べられます。シミュレーションには GPU を使いません。
+
+[Agent API とリプレイ](docs/Agent.md) ・ [静的検査とホットリロード](docs/Diagnostics.md) ・ [開発手順](AGENTS.md) ・ [資料索引](llms.txt)
 
 1.0.1 では音声処理を独立させ、ゲーム側の操作と音声出力が重なったときの音切れを修正しました。[音声スレッドと命令キュー](docs/Runtime.md#音声スレッドと命令キュー)
 
@@ -26,10 +30,20 @@ C++20 と Vulkan で作る、ドット絵向けの 2D ゲームエンジンで�
 | 性能を調べる | [計測方法と実測値](docs/Performance.md) |
 | 154項目の見た目を比較する | [ギャラリーを開く](dist/Pixelux/PixeluxGallery.exe) ・ [番号と API の対応表](docs/Effects.md) |
 
+### 画面を開かずに足場ゲームを操作する
+
+Windows 実行版を展開したディレクトリで PowerShell を開きます。下の例は右に 30 ティック進み、更新後の位置・速度と PNG を返します。
+
+```powershell
+'{"cmd":"step","ticks":30,"input":{"axis":1},"fields":["position","velocity"],"capture":"walk.png"}','{"cmd":"quit"}' | ./PixeluxAgent.exe --agent --output-dir run
+```
+
+`PixeluxReplay.exe` はテープの内容と 2 本のハッシュ記録を調べ、`PixeluxDoctor.exe` は画像や設定ファイルを検査します。使える引数は各コマンドの `--help` と `--help-json` にあります。CPU 専用ビルド、別プロセスでの試験、SDK への組み込みは [開発手順](AGENTS.md) と [Agent ガイド](docs/Agent.md) を参照してください。
+
 ### 配布物
 
 - [完全版](dist/Pixelux-Complete.zip) にはソース、依存ライブラリ9件の原本、コンパイル済み SPIR-V、実行ファイル、開発用 SDK と検証用データが入っています。C++20 コンパイラと CMake があればオフラインでもビルドできます。
-- [Windows x64 実行版](dist/Pixelux-Windows-x64.zip) には新しい比較デモ、154項目のギャラリー、湖のゲーム、UI サンプル、2つの小さな使用例、素材ツールと計測用コマンドが入っています。
+- [Windows x64 実行版](dist/Pixelux-Windows-x64.zip) には新しい比較デモ、154項目のギャラリー、湖のゲーム、UI サンプル、2つの小さな使用例、素材ツール、計測用コマンド、Agent・Replay・Doctorが入っています。
 - [MinGW x64 開発用 SDK](dist/Pixelux-SDK-MinGW-x64.zip) は GCC 15.2 の w64devkit でビルドした静的ライブラリです。完全版の `dist` にも同じ ZIP を収録しています。別のコンパイラを使う場合は完全版から `cmake --install` で生成してください。
 
 ### UI を試す
@@ -237,6 +251,7 @@ int main() {
 | [canvas.cpp](src/canvas.cpp) | クリッピング、アルファ合成、図形、PNG 読み書き、反転・拡縮描画 |
 | [engine.cpp](src/engine.cpp) | 固定更新（既定120 Hz）、キー押下と長押し、マウス座標変換、画面モード |
 | [time.hpp](include/pixelux/time.hpp) ・ [actions.hpp](include/pixelux/actions.hpp) | 更新周期、描画用の補間、記録と異なる周期での再生 |
+| [tape.hpp](include/pixelux/tape.hpp) ・ [hash.hpp](include/pixelux/hash.hpp) | 端末入力の記録と再生、2回の実行を比べる状態ハッシュ。[使い方](docs/Pixelux15.md#端末の入力を丸ごと記録して再生する) |
 | [frame.hpp](include/pixelux/frame.hpp) ・ [pipeline.cpp](src/pipeline.cpp) | フレームの構成、描画処理の依存関係と実行順 |
 | [renderer.cpp](src/renderer.cpp) ・ [Vulkanの実装](src/vulkan) | GPUへのコマンド記録、リソースの寿命、各描画処理、PNG 用の読み戻し |
 | [composite.hpp](include/pixelux/composite.hpp) | ステンシル、マスク、ブレンド、スプライト装飾 |

@@ -1,7 +1,11 @@
+#include "cli_help.hpp"
 #include "ui_sample.hpp"
 #include <iostream>
 
 int main(int argc,char** argv) try {
+    constexpr std::string_view usage=
+        "PixeluxUI [--capture image.png] [--settings | --confirm] [--compact]\n";
+    if(argc==2 && px::cli::help(argv[1],usage)) return 0;
     satchel::Satchel demo;
     px::Config config;
     config.title="Pixelux " PIXELUX_VERSION "  /  UI";
@@ -16,7 +20,7 @@ int main(int argc,char** argv) try {
         else if(arg=="--confirm") {
             demo.pending=0;demo.ui.openPopup(satchel::confirmBox,px::Popup::Modal);
         } else if(arg=="--compact") config.window={800,450};
-        else throw std::invalid_argument("Usage: PixeluxUI [--capture image.png] [--settings | --confirm] [--compact]");
+        else throw std::invalid_argument(std::string(usage));
     }
     if(config.window.w==800) demo.forcedWidth=800;
     return px::run(demo,config);

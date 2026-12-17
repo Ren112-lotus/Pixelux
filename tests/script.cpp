@@ -1,7 +1,27 @@
 #include "check.hpp"
 #include <pixelux/script.hpp>
+#include <pixelux/tape.hpp>
 using namespace px;
 int main() {return test::run([]{
+    {
+        InputTape tape({.seed=377});
+        ActionTape actions(377);
+        Script a(tape),b(actions),c(5000,378);
+        const char* source=R"(
+            local initial=math.random()
+            function sequence()
+                return {initial,math.random(1,1000000),math.random()}
+            end
+            function reset() math.randomseed() return math.random() end
+        )";
+        for(auto* vm:{&a,&b,&c}) vm->load(source);
+        const auto first=a.call("sequence");
+        CHECK(first==b.call("sequence") && first!=c.call("sequence"));
+        for(int i=0;i<30;++i) CHECK(a.call("sequence")==b.call("sequence"));
+        CHECK(a.call("reset")==first.at(0));
+        a.load(source);
+        CHECK(a.call("sequence")==first);
+    }
     Script script(5000);
     int calls=0;
     script.bind("multiply",[&](const Json& args)->Json{

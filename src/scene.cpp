@@ -29,10 +29,20 @@ void Director::load(Factory prepare,bool replaceTop) {
 bool Director::loading() const {
     return std::any_of(queued_.begin(),queued_.end(),[](auto& c){return c.future.valid();});
 }
-void Director::transition() {
+void Director::transition(Context& context) {
     if(queued_.empty()) return;
     auto& future=queued_.front().future;
-    if(future.valid() && future.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
+    if(future.valid()) {
+        // A future may finish on different wall-clock frames. On replay,
+        // publish exactly when the recording did, waiting here if necessary.
+        if(context.expectedLoad==SceneLoad::Wait ||
+           (context.expectedLoad==SceneLoad::None && !context.deterministic &&
+            future.wait_for(std::chrono::seconds(0))!=std::future_status::ready)) {
+            context.sceneLoad=SceneLoad::Wait;
+            return;
+        }
+        context.sceneLoad=SceneLoad::Commit;
+    }
     auto change=std::move(queued_.front());
     queued_.pop_front();
     error_.clear();
@@ -71,10 +81,11 @@ void Director::transition() {
 }
 void Director::update(Context& context,float dt) {
     poll_+=dt;
-    bool scan=hotReload && poll_>=.25f;
-    if(scan || !hotReload) poll_=0;
-    assets.pump(scan);
-    transition();
+    const bool fixed=context.deterministic || context.recording || context.replaying;
+    bool scan=hotReload && !fixed && poll_>=.25f;
+    if(scan || fixed || !hotReload) poll_=0;
+    assets.pump(scan,fixed);
+    transition(context);
     if(auto* scene=current()) {
         scene->update(*this,context,dt);
         scene->world.flush();

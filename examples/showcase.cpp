@@ -1,3 +1,4 @@
+#include "cli_help.hpp"
 #include "showcase_scene.hpp"
 #include "showcase_music.hpp"
 #include <charconv>
@@ -239,6 +240,13 @@ int parse(std::string_view value,int max) {
 }
 }
 int main(int argc,char** argv) try {
+    constexpr std::string_view usage=
+        "PixeluxShowcase [--capture image.png] [--mode 1..15] [--emitters 1111] [--panels 1111] [--size 1..4] [--off] [--clean] [--split] [--debug] [--check | --proof folder]\n"
+#ifdef PIXELUX_WITH_AUDIO
+        "PixeluxShowcase --sound sound.wav\n"
+#endif
+        ;
+    if(argc==2 && px::cli::help(argv[1],usage)) return 0;
     using namespace showcase;
 #ifdef PIXELUX_WITH_AUDIO
     if(argc==3&&std::string_view(argv[1])=="--sound") {Music{}.render(argv[2]);return 0;}
@@ -259,7 +267,7 @@ int main(int argc,char** argv) try {
         else if(option=="--split") demo.split=true;
         else if(option=="--check") demo.verify=true;
         else if(option=="--proof"&&i+1<argc) {demo.proof=argv[++i];demo.verify=true;}
-        else throw std::invalid_argument("Usage: PixeluxShowcase [--capture image.png] [--mode 1..15] [--emitters 1111] [--panels 1111] [--size 1..4] [--off] [--clean] [--split] [--debug] [--check | --proof folder]");
+        else throw std::invalid_argument(std::string(usage));
     }
     if(demo.verify) {
         if(!demo.proof.empty()) std::filesystem::create_directories(demo.proof);

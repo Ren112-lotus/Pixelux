@@ -1,4 +1,5 @@
 #include <pixelux/script.hpp>
+#include <pixelux/tape.hpp>
 #include <fstream>
 #include <limits>
 extern "C" {
@@ -91,15 +92,25 @@ Json read(lua_State* s,int index,int& remaining,int depth=0) {
     }
 }
 void budget(lua_State* s,lua_Debug*) {luaL_error(s,"Pixelux Lua instruction limit exceeded");}
+// Preserve Lua's algorithm and explicit two-integer reseeding. With no
+// arguments, restart the session stream instead of consulting the clock.
+int randomseed(lua_State* s) {
+    if(lua_gettop(s)==0) lua_pushvalue(s,lua_upvalueindex(2));
+    lua_pushvalue(s,lua_upvalueindex(1));
+    lua_insert(s,1);
+    lua_call(s,lua_gettop(s)-1,LUA_MULTRET);
+    return lua_gettop(s);
+}
 }
 struct Script::Impl {
     int limit;
+    uint32_t seed;
     State state;
     bool running=false;
     World* world=nullptr;
     const ActionMap* actions=nullptr;
     std::map<std::string,Native> callbacks;
-    explicit Impl(int count):limit(count) {}
+    Impl(int count,uint32_t initial):limit(count),seed(initial) {}
     struct Guard {
         Impl& self;
         explicit Guard(Impl& s):self(s) {
@@ -149,6 +160,14 @@ struct Script::Impl {
             luaL_requiref(s,key,fn,true);
             lua_pop(s,1);
         }
+        lua_getglobal(s,"math");
+        lua_getfield(s,-1,"randomseed");
+        lua_pushinteger(s,seed);
+        lua_pushcclosure(s,randomseed,2);
+        lua_pushvalue(s,-1);
+        lua_setfield(s,-3,"randomseed");
+        success(s,lua_pcall(s,0,0,0));
+        lua_pop(s,1);
         for(auto name:{"load","dofile","loadfile","collectgarbage","pcall","xpcall","setmetatable"}) {
             lua_pushnil(s);lua_setglobal(s,name);
         }
@@ -156,7 +175,9 @@ struct Script::Impl {
         return vm;
     }
 };
-Script::Script(int instructions):p_(std::make_unique<Impl>(instructions)) {
+Script::Script(const InputTape& tape,int instructions):Script(instructions,tape.info().seed) {}
+Script::Script(const ActionTape& tape,int instructions):Script(instructions,tape.seed()) {}
+Script::Script(int instructions,uint32_t seed):p_(std::make_unique<Impl>(instructions,seed)) {
     if(instructions<1) throw std::invalid_argument("Expected a positive execution budget");
     bind("action",[this](const Json& a) {
         p_->current();

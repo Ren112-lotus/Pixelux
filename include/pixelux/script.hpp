@@ -10,7 +10,9 @@ struct ScriptEvent { std::string name; Json data; };
 class Script {
 public:
     using Native=std::function<Json(const Json& args)>;
-    explicit Script(int instructionBudget=500000);
+    explicit Script(int instructionBudget=500000,uint32_t seed=0);
+    explicit Script(const InputTape&,int instructionBudget=500000);
+    explicit Script(const ActionTape&,int instructionBudget=500000);
     ~Script();
     Script(const Script&)=delete;
     Script& operator=(const Script&)=delete;

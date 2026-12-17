@@ -1,4 +1,4 @@
-# Pixelux 1.0 開発ガイド
+# Pixelux 1.1 開発ガイド
 
 [1.0の機能と移行手順](Pixelux15.md) ・ [旧開発版8.0～12.0 の機能と移行手順](Pixelux12.md) ・ [Astra 向け機能ガイド](Astra.md)
 
@@ -6,7 +6,7 @@
 
 ## ゲームを動かす
 
-C++20、CMake 3.24 以上、Vulkan を利用できるデスクトップ環境が必要です。通常のビルドでは付属の SPIR-V を使います。ウィンドウを隠すテストでも画面に出力できる Vulkan ドライバーを使います。
+C++20 と CMake 3.24 以上を使います。画面表示には Vulkan 対応のデスクトップ環境が必要です。通常のビルドでは付属の SPIR-V を使います。非表示の GPU 描画テストでも Vulkan ドライバーを使います。シミュレーションや素材検査は [GPU を使わずに実行](Agent.md) できます。
 
 ### 同梱 SDK を使う
 
@@ -24,7 +24,7 @@ cmake --build game --parallel 4
 ```cmake
 cmake_minimum_required(VERSION 3.24)
 project(MyGame LANGUAGES CXX)
-find_package(Pixelux 1.0 CONFIG REQUIRED)
+find_package(Pixelux 1.1 CONFIG REQUIRED)
 add_executable(MyGame main.cpp)
 target_link_libraries(MyGame PRIVATE Pixelux::Pixelux)
 ```
@@ -49,12 +49,15 @@ cmake --install build/game --prefix ./out/PixeluxSDK
 | `PIXELUX_WITH_LUA` | ON | `Script` ・ Lua 5.4 |
 | `PIXELUX_BUILD_MODULES` | ON | 独立した環境ライブラリ5つ。必要なものだけリンク |
 | `PIXELUX_BUILD_DEMO` | 単体ビルド時 ON | ギャラリー、湖、Starter、Runtime |
+| `PIXELUX_BUILD_TOOLS` | 単体ビルド時 ON | Agent、Replay、Doctor、Bake。いずれも CPU で使用可能 |
+| `PIXELUX_USE_PCH` | OFF | よく使うヘッダーをライブラリ内で事前コンパイル |
+| `PIXELUX_COMPILER_CACHE` | 空 | `ccache` または `sccache` を指定してコンパイラ起動時に利用 |
 | `PIXELUX_BUILD_BENCHMARK` | 単体ビルド時 ON | `PixeluxBench` |
 | `PIXELUX_INSTALL` | 単体ビルド時 ON | CMake の SDK インストールと依存ライブラリの告知 |
 | `BUILD_TESTING` | 単体ビルド時 ON | CTest のユニットテスト |
 | `PIXELUX_TEST_VULKAN` | OFF | GPU の実画素検査と描画例の再生検査 |
 
-`#include <pixelux/runtime.hpp>` でゲーム側の主な API をまとめて使えます。環境モジュールの一括ヘッダーは `<pixelux/modules.hpp>` です。ビルド時間を短縮したければファイルごとに個別のヘッダーを選べます。SDK では必要な機能を `find_package(Pixelux 1.0 CONFIG REQUIRED COMPONENTS Audio Physics Lua Terrain)` のように指定することもできます。
+`#include <pixelux/runtime.hpp>` でゲーム側の主な API をまとめて使えます。環境モジュールの一括ヘッダーは `<pixelux/modules.hpp>` です。ビルド時間を短縮したければファイルごとに個別のヘッダーを選べます。SDK では必要な機能を `find_package(Pixelux 1.1 CONFIG REQUIRED COMPONENTS Audio Physics Lua Terrain)` のように指定することもできます。
 
 ## シーンと更新順
 
@@ -148,6 +151,8 @@ struct Hud {
 
 
 ## 素材と保存
+
+[静的検査とホットリロード](Diagnostics.md) では `PixeluxDoctor` と `HotReload` の診断形式、入力検証、最後の正常な素材を保持する方法を説明します。`Director` の自動再読み込みは入力の記録中、再生中、決定実行中は止まります。
 
 `Director::assets` は指定したルートの相対パスを解決します。`assets.sprite("hero.png")`、`assets.text("dialogue.json")`、`assets.load<T>(file, decoder)` は非同期に読み込みます。キャッシュは型と正規化したパスの組で共有します。読み込み関数を変える場合は別の型かパスを使います。
 
@@ -302,9 +307,13 @@ end
 
 Lua と C++ の間では JSON 化できるスカラー、文字列、配列、オブジェクトを渡します。配列は1から始まる連続した整数キー、オブジェクトは文字列キーです。空のテーブルはオブジェクトになります。Lua の `nil` はテーブル中の項目を取り除きます。命令数制限は既定で1回の呼び出しにつき50万命令です。VM のメモリやネイティブ関数の時間は制限しません。自分で管理するスクリプトを対象にしてください。
 
+`Script` の既定シードは 0 です。`Script(inputTape)`、`Script(actionTape)` または `Script(500000, ctx.seed)` で再現用のシードを渡します。`math.random` と引数を省略した `math.randomseed()` は時計に依存しません。
+
 ## 検証用の入口
 
-- [公開 API](../tests/api.cpp) ・ [入力記録と固定更新](../tests/timing.cpp) ・ [12.0データの互換性](../tests/legacy_data.cpp) ・ [GPUの複数領域](../tests/regions.cpp)
+[常駐操作・状態取得・決定実行](Agent.md) ・ [性能の計測](Performance.md) ・ [ヘッドレスの試験](../tests/headless.cpp) ・ [Agent の試験](../tests/agent.cpp)
+
+- [公開 API](../tests/api.cpp) ・ [入力記録と固定更新](../tests/timing.cpp) ・ [12.0データの互換性](../tests/legacy_data.cpp) ・ [GPUの複数領域](../tests/regions.cpp) ・ [端末入力の記録](../tests/tape.cpp) ・ [記録の再生](../tests/replay.cpp)
 
 - [ECS・非同期素材・シーン・保存](../tests/runtime.cpp) ・ [マップ読込](../tests/tiles.cpp) ・ [大規模マップと保存の再試行](../tests/stream.cpp)
 - [物理と入力](../tests/physics.cpp) ・ [アニメーションと時間制御](../tests/animation.cpp) ・ [UI](../tests/ui.cpp) ・ [AI](../tests/ai.cpp)

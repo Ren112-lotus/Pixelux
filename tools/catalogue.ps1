@@ -1,6 +1,14 @@
 #Requires -Version 7.2
-param([string]$Build='build/game',[string]$Frames='build/comparisons',[switch]$Render)
+param([string]$Build='build/game',[string]$Frames='build/comparisons',[switch]$Render,
+    [Alias('Help','-help')][switch]$HelpText,
+    [Alias('help-json','-help-json')][switch]$HelpJson
+)
 $ErrorActionPreference='Stop'
+if($HelpText -or $HelpJson -or $Build -in '--help','--help-json') {
+    Import-Module (Join-Path $PSScriptRoot 'CliHelp.psm1')
+    Write-PixeluxHelp $MyInvocation.MyCommand 'Generate the effect comparison HTML and catalogue.' ($HelpJson -or $Build -eq '--help-json')
+    return
+}
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $dir=Join-Path $root $Frames
 if($Render) {

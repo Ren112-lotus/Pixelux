@@ -6,6 +6,10 @@ inline constexpr unsigned defaultTickRate=120;
 inline constexpr float defaultFixedDelta=1.f/defaultTickRate;
 inline constexpr unsigned defaultCaptureRate=60;
 
+// One result per tick for Director::load. A recorded Wait defers even a
+// completed job, a recorded Commit waits for a slower worker on playback.
+enum class SceneLoad : uint8_t { None, Wait, Commit };
+
 struct Timing {
     unsigned tickRate=defaultTickRate;
     unsigned captureRate=defaultCaptureRate; // virtual frame rate with Config::limitFrames

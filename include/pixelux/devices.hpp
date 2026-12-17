@@ -14,6 +14,14 @@ enum class Key : int {
 };
 enum class PadButton { A,B,X,Y,LB,RB,Back,Start,Guide,LeftStick,RightStick,Up,Right,Down,Left };
 enum class PadAxis { LeftX,LeftY,RightX,RightY,LeftTrigger,RightTrigger };
+// Names as spelled in the enumerations above, compared without case:
+// "F", "Space", "F5", "Num1", "RightShift"; mouse "Left", "Right", "Middle";
+// pad "A", "LB", "Start". Returns -1 for an unknown name.
+int keyCode(std::string_view name);
+int mouseCode(std::string_view name);
+int padCode(std::string_view name);
+// Empty for a code without a name.
+std::string_view keyName(int code);
 struct Gamepad {
     bool connected=false;
     std::array<bool,15> held{},edge{};

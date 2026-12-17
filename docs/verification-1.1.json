@@ -1,0 +1,257 @@
+{
+  "date": "2026-12-16",
+  "configuration": {
+    "os": "Windows x64",
+    "cpu": "AMD Ryzen 7 9800X3D",
+    "gpu": "AMD Radeon RX 9070 XT",
+    "cmake": "4.3.0-rc1",
+    "generator": "Ninja 1.13.2",
+    "compiler": "GCC 15.2.0 (w64devkit)",
+    "buildType": "Release",
+    "jobs": 6,
+    "compilerCache": false
+  },
+  "startup": {
+    "PixeluxAgent": {
+      "args": [
+        "--headless",
+        "--frames",
+        "1"
+      ],
+      "warmups": 1,
+      "bytes": 5049229,
+      "medianMs": 7,
+      "p95Ms": 8,
+      "samplesMs": [
+        8,
+        7,
+        7,
+        8,
+        7,
+        8,
+        6,
+        7,
+        7,
+        8,
+        8,
+        7,
+        8,
+        7,
+        7
+      ],
+      "suggestedMaxBytes": 6291456,
+      "suggestedMaxMs": 100
+    },
+    "Shiranagi": {
+      "args": [
+        "--headless",
+        "--frames",
+        "1"
+      ],
+      "warmups": 1,
+      "bytes": 15269722,
+      "medianMs": 25,
+      "p95Ms": 28,
+      "samplesMs": [
+        25,
+        25,
+        24,
+        25,
+        25,
+        28,
+        26,
+        25,
+        25,
+        25,
+        25,
+        25,
+        27,
+        25,
+        25
+      ],
+      "suggestedMaxBytes": 18874368,
+      "suggestedMaxMs": 200
+    },
+    "ShiranagiCPU": {
+      "args": [
+        "--headless",
+        "--frames",
+        "1"
+      ],
+      "warmups": 1,
+      "bytes": 13201076,
+      "medianMs": 23,
+      "p95Ms": 25,
+      "samplesMs": [
+        23,
+        24,
+        23,
+        22,
+        25,
+        23,
+        23,
+        23,
+        25,
+        23,
+        22,
+        22,
+        23,
+        23,
+        24
+      ],
+      "suggestedMaxBytes": 16777216,
+      "suggestedMaxMs": 100
+    },
+    "ShiranagiVulkan": {
+      "args": [
+        "--frames",
+        "1",
+        "--capture",
+        "build/budget-first.png"
+      ],
+      "warmups": 1,
+      "bytes": 15269722,
+      "medianMs": 294,
+      "p95Ms": 340,
+      "samplesMs": [
+        340,
+        318,
+        339,
+        324,
+        320,
+        305,
+        294,
+        292,
+        292,
+        293,
+        291,
+        287,
+        293,
+        294,
+        287
+      ],
+      "suggestedMaxBytes": 18874368,
+      "suggestedMaxMs": 1400
+    }
+  },
+  "incremental": {
+    "before": {
+      "pch": false,
+      "launch": [
+        "--frames",
+        "1",
+        "--capture",
+        "startup.png"
+      ],
+      "samples": [
+        {
+          "file": "fighter.cpp",
+          "run": 1,
+          "buildMs": 1581,
+          "totalMs": 2053
+        },
+        {
+          "file": "stage.hpp",
+          "run": 1,
+          "buildMs": 5163,
+          "totalMs": 5633
+        },
+        {
+          "file": "fighter.cpp",
+          "run": 2,
+          "buildMs": 1602,
+          "totalMs": 2062
+        },
+        {
+          "file": "stage.hpp",
+          "run": 2,
+          "buildMs": 5134,
+          "totalMs": 5625
+        },
+        {
+          "file": "fighter.cpp",
+          "run": 3,
+          "buildMs": 1629,
+          "totalMs": 2086
+        },
+        {
+          "file": "stage.hpp",
+          "run": 3,
+          "buildMs": 5457,
+          "totalMs": 5954
+        }
+      ]
+    },
+    "after": {
+      "pch": true,
+      "launch": [
+        "--frames",
+        "1",
+        "--capture",
+        "startup.png"
+      ],
+      "samples": [
+        {
+          "file": "fighter.cpp",
+          "run": 1,
+          "buildMs": 1148,
+          "totalMs": 1642
+        },
+        {
+          "file": "stage.hpp",
+          "run": 1,
+          "buildMs": 1940,
+          "totalMs": 2431
+        },
+        {
+          "file": "fighter.cpp",
+          "run": 2,
+          "buildMs": 1130,
+          "totalMs": 1629
+        },
+        {
+          "file": "stage.hpp",
+          "run": 2,
+          "buildMs": 1949,
+          "totalMs": 2447
+        },
+        {
+          "file": "fighter.cpp",
+          "run": 3,
+          "buildMs": 1120,
+          "totalMs": 1611
+        },
+        {
+          "file": "stage.hpp",
+          "run": 3,
+          "buildMs": 1941,
+          "totalMs": 2433
+        },
+        {
+          "file": "fighter.cpp",
+          "run": 4,
+          "buildMs": 1121,
+          "totalMs": 1616
+        },
+        {
+          "file": "stage.hpp",
+          "run": 4,
+          "buildMs": 1953,
+          "totalMs": 2472
+        },
+        {
+          "file": "fighter.cpp",
+          "run": 5,
+          "buildMs": 1335,
+          "totalMs": 1925
+        },
+        {
+          "file": "stage.hpp",
+          "run": 5,
+          "buildMs": 2035,
+          "totalMs": 2555
+        }
+      ]
+    }
+  }
+}

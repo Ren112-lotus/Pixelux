@@ -1,5 +1,6 @@
 #include "check.hpp"
 #include <pixelux/physics.hpp>
+#include <pixelux/observation.hpp>
 #include <pixelux/input.hpp>
 
 using namespace px;
@@ -11,11 +12,24 @@ void physics() {
     auto floor=physics.create({BodyKind::Static,{120,140}},Shape::box({240,20}));
     auto e=world.create("ball",{{100,10}});
     auto ball=physics.attach(world,e,{},Shape::circle(8));
+    World otherWorld;
+    auto otherEntity=otherWorld.create("ball");
+    CHECK(e.localId()==otherEntity.localId() && e!=otherEntity && !world.alive(otherEntity));
+    Physics2D other;
+    auto otherFloor=other.create({BodyKind::Static},Shape::box({240,20}));
+    CHECK(otherFloor.id==floor.id && otherFloor!=floor && !physics.valid(otherFloor));
+    CHECK(!physics.destroy(otherFloor) && physics.valid(floor));
+    REJECTS(physics.position(otherFloor));
+    REJECTS(other.detach(world,e));
     int touches=0;
     auto token=world.events.on<Contact>([&](auto& hit){
         if(hit.began && !hit.sensor && (hit.first==e || hit.second==e)) {
             ++touches;
             CHECK(near(std::abs(hit.normal.y),1));
+            const auto event=observeContacts(std::span(&hit,1)).at(0);
+            CHECK(event.at("normal")==Json(hit.normal) && event.at("point")==Json(hit.point));
+            CHECK((event.at("first")==e.localId() || event.at("second")==e.localId()) &&
+                  !event.contains("owner"));
         }
     });
     for(int i=0;i<180;++i) {
@@ -35,6 +49,8 @@ void physics() {
     physics.debug(c);
     CHECK(c.get(1,130)!=0);
     auto joint=physics.link(floor,ball,{100,140},physics.position(ball),2);
+    auto otherJoint=other.hinge(otherFloor,other.create({},Shape::circle(4)),{0,0});
+    CHECK(joint.id==otherJoint.id && !physics.unlink(otherJoint));
     CHECK(physics.unlink(joint) && !physics.unlink(joint));
     auto hinge=physics.hinge(floor,ball,{100,120});
     world.destroy(e);
@@ -49,6 +65,8 @@ void physics() {
     physics.create({BodyKind::Static,{0,0}},sensor);
     physics.step(.01f);
     CHECK(!physics.contacts().empty() && physics.contacts()[0].sensor && physics.contacts()[0].began);
+    const auto sensorEvent=observeContacts(physics.contacts()).at(0);
+    CHECK(sensorEvent.at("sensor") && sensorEvent.at("first").is_null() && !sensorEvent.contains("normal"));
     auto sensorHit=physics.ray({0,-50},{0,45},2,true);
     CHECK(sensorHit && near(sensorHit->point.y,-32));
     physics.teleport(tri,{150,0});

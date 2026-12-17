@@ -1,4 +1,4 @@
-# Pixelux 1.0　ゲームへの組み込みと移行
+# Pixelux 1.1　ゲームへの組み込みと移行
 
 [開発ガイド](Runtime.md) ・ [Astra の使い方](Astra.md) ・ [UI](UI.md) ・ [Vulkan](GPU.md) ・ [実測値](Performance.md)
 
@@ -67,12 +67,61 @@ int main() {
 
 [固定時計と入力](../tests/timing.cpp) ・ [実際のゲームループ](../tests/game_clock.cpp) ・ [12.0の記録の再生](../tests/legacy_data.cpp)
 
+### 端末の入力を丸ごと記録して再生する
+
+1.1.0 SDK に入力テープと部位別の比較を追加しました。[Agent ガイド](Agent.md) に再生と照合の実例があります。
+
+[InputTape](../include/pixelux/tape.hpp) は、`Game::update` が受け取る `Input` を固定更新1回ごとに記録します。キー、長押しの繰り返し、マウスの座標とボタン、ゲームパッド、入力された文字が対象です。`ActionTape` と違ってアクションの割り当てを使わないので、既存のゲームを書き換えずに再生できます。IME の変換中の文字とクリップボードは記録しません。
+
+```c++
+px::InputTape session({.app="MyGame 1.2",.tickRate=120});
+px::Config config;
+config.record=&session;              // 最初の更新から記録する
+px::run(game,config);
+session.save("bug.tape");
+
+auto tape=px::InputTape::load("bug.tape");
+config.record=nullptr;
+config.replay=&tape;                 // 端末の代わりにテープを渡す
+config.hidden=config.virtualTime=config.quitAfterReplay=true;
+// 記録開始時と同じ状態で作り直したゲームに適用する
+px::runHeadless(freshGame,config);
+```
+
+| `Config` の項目 | 動作 |
+|---|---|
+| `record` | 空のテープを指定する。`update` に渡した入力を1更新ずつ追加する。再生中も追加するので、再生した区間と続きの操作を1本にできる |
+| `replay` | 0番目の更新からテープの入力を渡す。テープが終わるか、実際の Esc を押すと、実際の端末に戻る。再生中は `Context::replaying` が真になり、F11 と F12 は働かない |
+| `quitAfterReplay` | テープの最後の更新で終了する。最後のフレームは描画し、`capture` があれば保存する |
+| `virtualTime` | `limitFrames` を指定しなくても、1フレームごとに `1/captureRate` 秒ずつ時計を進める |
+| `drawOnDemand` | `capture` か `readback` があるフレームだけ描画する。デスクトップ版では Vulkan の初期化が残る |
+| `headless` / `limitTicks` | `px::run` を CPU 実行へ切り替える / 更新回数の上限を指定する |
+| `onTick` / `deterministic` | 更新直後に観測する / 非同期遷移で準備完了を待つ |
+
+テープは必ず0番目の更新から始まります。ゲームは記録時と同じ初期状態から始めてください。起動オプションなど初期状態を決める情報は `TapeInfo::args` に、乱数の種は `seed` に入れておけます。`args` はゲームが検査して適用し、`seed` はエンジンが `Context::seed` に渡します。記録と再生で `tickRate` が違うと `run` が例外を送出します。`engine` と `app` の版は記録するだけで、照合はゲーム側で行います。
+
+形式 1 の記録を引き続き読み込めます。途中の解像度変更やシーン読み込みの待機と反映が必要なときだけ形式 2 で `resolution`、`scene`（`wait` / `commit`）を保存します。
+
+ファイルは1行に1つの JSON を並べたテキストです。1行目がヘッダーで、2行目以降は同じ入力が続いた更新をまとめた行です。`n` が更新数（省略時は1）で、書かれていない項目は0、偽、空として扱います。キーは `Key` の数値、ボタンは番号です。手で書いたファイルも読めます。項目名の誤りや範囲外の番号は行番号を添えて拒否します。
+
+```
+{"format":"pixelux-input-tape","version":1,"tickRate":120,"args":["--mint"]}
+{"n":30}
+{"edge":[68],"held":[68]}
+{"n":89,"held":[68]}
+{"clicks":[1],"buttons":[1],"inside":true,"mouse":[400,150]}
+```
+
+2回の実行が同じ状態になったかは [StateHash](../include/pixelux/hash.hpp) で比べられます。64ビットの FNV-1a で、構造体のパディングが混ざらないようにメンバーを1つずつ渡します。浮動小数点はビット列のまま扱います。保証の範囲は同じ実行ファイル、同じ PC です。CPU やコンパイラが違う場合の一致は確かめていません。
+
+[テープの読み書き](../tests/tape.cpp) ・ [ゲームループでの再生](../tests/replay.cpp)
+
 ## 使うライブラリを選ぶ
 
 既存ゲームは引き続き `Pixelux::Pixelux` と `<pixelux/runtime.hpp>` で始められます。ゲームの更新、UIツール、画像の書き出しなど、用途の限られたコードでは必要なターゲットだけをリンクできます。SDKと `add_subdirectory` で同じ名前を使います。
 
 ```cmake
-find_package(Pixelux 1.0 CONFIG REQUIRED COMPONENTS Graphics Input UI)
+find_package(Pixelux 1.1 CONFIG REQUIRED COMPONENTS Graphics Input UI)
 add_executable(Preview preview.cpp)
 target_link_libraries(Preview PRIVATE Pixelux::Graphics Pixelux::Input Pixelux::UI)
 ```
@@ -81,7 +130,10 @@ target_link_libraries(Preview PRIVATE Pixelux::Graphics Pixelux::Input Pixelux::
 |---|---|---|
 | Core | Canvas、PNG、ECS、時計、入力スナップショット、Context | [canvas](../include/pixelux/canvas.hpp)・[application](../include/pixelux/application.hpp) |
 | Data / Assets | JSON、セーブ、素材の非同期読み込み、アーカイブ | [data](../include/pixelux/data.hpp)・[content](../include/pixelux/content.hpp) |
-| Input | 入力割り当て、アクション記録・再生 | [actions](../include/pixelux/actions.hpp) |
+| Input | 入力割り当て、アクション・端末入力の記録と再生 | [actions](../include/pixelux/actions.hpp)・[tape](../include/pixelux/tape.hpp) |
+| Headless | 固定ティック、CPU での画像出力 | [headless](../include/pixelux/headless.hpp) |
+| Observation | 状態の収集、部位別の比較、性能診断 | [observation](../include/pixelux/observation.hpp)・[performance](../include/pixelux/performance.hpp) |
+| Agent | 常駐 JSONL 制御、Headless と Observation を含む | [agent](../include/pixelux/agent.hpp) |
 | Graphics | フレームの構築、描画順の決定、エフェクト、スプライト | [frame](../include/pixelux/frame.hpp)・[pipeline](../include/pixelux/pipeline.hpp) |
 | Timeline / Animation | 時間補間、コルーチン、クリップ、カメラ | [timeline](../include/pixelux/timeline.hpp)・[animation](../include/pixelux/animation.hpp) |
 | Scene / Gameplay / Tiles | Director、移動・経路探索、マップとストリーミング | [scene](../include/pixelux/scene.hpp)・[controller](../include/pixelux/controller.hpp)・[stream](../include/pixelux/stream.hpp) |
@@ -103,7 +155,7 @@ ctest --test-dir build/cpu --output-on-failure
 cmake --install build/cpu --prefix build/cpu-sdk
 ```
 
-この構成でも `Canvas` の描画とPNG保存、`PixeluxBake`、`FramePipeline::compile` を利用できます。`px::run`、GPUシェーダーの実行、画面の表示にはVulkan版が必要です。SDKのサンプルをビルドすると、両構成で `Inspect` が描画の実行順を出力します。
+この構成でも `Canvas` の描画とPNG保存、`PixeluxBake`、`PixeluxDoctor`、`PixeluxAgent`、`PixeluxReplay`、`px::runHeadless`、`FramePipeline::compile` を利用できます。`px::run`、GPUシェーダーの実行、画面の表示にはVulkan版が必要です。SDKのサンプルをビルドすると、両構成で `Inspect` が描画の実行順を出力し、`Agent` が足場ゲームを操作します。
 
 ## 光とUIを同じ画面で制御する
 
@@ -182,7 +234,7 @@ void inspectFrame(const px::Frame& f) {
 
 ## 公開APIと互換性
 
-正式版の起点は1.0.0です。新規プロジェクトは `find_package(Pixelux 1.0 CONFIG REQUIRED COMPONENTS Runtime)` を使います。範囲指定は `1.0...<2`、版の固定は `1.0.1 EXACT` です。
+正式版の起点は1.0.0です。新規プロジェクトは `find_package(Pixelux 1.1 CONFIG REQUIRED COMPONENTS Runtime)` を使います。範囲指定は `1.0...<2`、版の固定は `1.1.0 EXACT` です。
 
 旧開発版12.0.0～15.0.0のソースは引き続き再ビルドできます。既存の `find_package(Pixelux 15 CONFIG REQUIRED)` などは移行用に受け付けます。旧版の範囲指定は開発版15.0.0を含む場合に対応します。旧版の `EXACT` 指定は正式版の番号に更新してください。
 

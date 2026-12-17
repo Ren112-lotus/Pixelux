@@ -1,6 +1,14 @@
 #requires -Version 7.2
-param([string]$Build='build/game')
+param([string]$Build='build/game',
+    [Alias('Help','-help')][switch]$HelpText,
+    [Alias('help-json','-help-json')][switch]$HelpJson
+)
 $ErrorActionPreference='Stop'
+if($HelpText -or $HelpJson -or $Build -in '--help','--help-json') {
+    Import-Module (Join-Path $PSScriptRoot 'CliHelp.psm1')
+    Write-PixeluxHelp $MyInvocation.MyCommand 'Package the MinGW x64 release SDK.' ($HelpJson -or $Build -eq '--help-json')
+    return
+}
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $bin=[IO.Path]::GetFullPath($Build,$root)
 $cache=Get-Content -LiteralPath (Join-Path $bin CMakeCache.txt) -Raw

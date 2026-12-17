@@ -1,3 +1,4 @@
+#include "cli_help.hpp"
 #include <pixelux/runtime.hpp>
 #include <iostream>
 
@@ -62,6 +63,9 @@ struct Lantern final : Scene {
 };
 }
 int main(int argc,char** argv) try {
+    constexpr std::string_view usage=
+        "PixeluxRuntime [--capture result.png]\n";
+    if(argc==2 && px::cli::help(argv[1],usage)) return 0;
     Director game;
     game.push(std::make_unique<Lantern>());
     Config c;
@@ -71,7 +75,7 @@ int main(int argc,char** argv) try {
     if(argc==3 && std::string_view(argv[1])=="--capture") {
         c.hidden=true;c.limitFrames=3;c.capture=argv[2];
     } else if(argc!=1) {
-        std::cerr<<"Usage: PixeluxRuntime [--capture result.png]\n";
+        std::cerr<<usage;
         return 2;
     }
     return run(game,c);

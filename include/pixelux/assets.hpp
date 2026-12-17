@@ -156,7 +156,7 @@ public:
         if(!asset.state_) throw std::logic_error("Empty asset");
         asset.state_->reload(jobs_);
     }
-    size_t pump(bool checkFiles=false);
+    size_t pump(bool checkFiles=false,bool wait=false);
     size_t collect();
     template<class T> void watch(const Asset<T>& asset,const std::filesystem::path& dependency) {
         if(!asset.state_) throw std::logic_error("Empty asset");

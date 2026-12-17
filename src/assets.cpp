@@ -71,10 +71,10 @@ Asset<std::string> Assets::text(const std::filesystem::path& file) {
         return text;
     });
 }
-size_t Assets::pump(bool checkFiles) {
+size_t Assets::pump(bool checkFiles,bool wait) {
     size_t updates=0;
     for(auto& [_,bucket]:items_) for(auto& [path,state]:bucket) {
-        updates+=state->pump(false);
+        updates+=state->pump(wait);
         if(checkFiles && !state->loading && state->changed()) state->reload(jobs_);
     }
     if(budget_!=std::numeric_limits<size_t>::max()) trim(budget_);

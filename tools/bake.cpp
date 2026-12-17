@@ -1,3 +1,4 @@
+#include "../examples/cli_help.hpp"
 #include <pixelux/batch.hpp>
 #include <pixelux/content.hpp>
 #include <iostream>
@@ -25,6 +26,12 @@ void verify(const Path& path) {
     std::cout<<archive.size()<<" files verified, "<<bytes<<" B raw, "<<std::filesystem::file_size(path)<<" B packed\n";
 }
 int bake(std::span<const Path> args) {
+    constexpr std::string_view usage=
+        "PixeluxBake atlas <output-prefix> <sprite.png>...\n"
+        "PixeluxBake normal <output.png> <sprite.png>\n"
+        "PixeluxBake pack <output.pxa> <file>...\n"
+        "PixeluxBake verify <input.pxa>\n";
+    if(args.size()==1 && px::cli::help(utf8(args[0]),usage)) return 0;
     if(args.size()==2 && args[0]=="verify") {verify(args[1]);return 0;}
     if(args.size()>=3) {
         auto sources=args.subspan(2);
@@ -51,10 +58,7 @@ int bake(std::span<const Path> args) {
             std::cout<<"Normal map written\n";return 0;
         }
     }
-    std::cerr<<"PixeluxBake atlas <output-prefix> <sprite.png>...\n"
-               "PixeluxBake normal <output.png> <sprite.png>\n"
-               "PixeluxBake pack <output.pxa> <file>...\n"
-               "PixeluxBake verify <input.pxa>\n";
+    std::cerr<<usage;
     return 2;
 }
 }

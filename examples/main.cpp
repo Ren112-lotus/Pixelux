@@ -1,3 +1,4 @@
+#include "cli_help.hpp"
 #include "lake.hpp"
 #include "gallery/gallery.hpp"
 #include <iostream>
@@ -50,13 +51,12 @@ int main(int argc,char** argv) try {
             Size size{std::stoi(text.substr(0,x)),std::stoi(text.substr(x+1))};
             if(arg=="--window") c.window=size;
             else c.resolution=size;
-        } else if(arg=="--help") {
-            std::cout<<"LumenLake [--resolution WxH] [--window WxH] [--fit] [--scene night|sunset|dawn]\n"
-                        "          [--rain] [--at X] [--time SECONDS] [--controls] [--capture file.png]\n"
-                        "          [--hidden] [--frames N]\n"
-                        "LumenLake --gallery [--help]  (or press F3 while playing)\n";
-            return 0;
-        } else throw std::runtime_error("Unknown argument "+arg);
+        } else if(px::cli::help(arg,
+            "LumenLake [--resolution WxH] [--window WxH] [--fit] [--scene night|sunset|dawn]\n"
+            "          [--rain] [--at X] [--time SECONDS] [--controls] [--capture file.png]\n"
+            "          [--hidden] [--frames N]\n"
+            "LumenLake --gallery [--help]  (or press F3 while playing)\n")) return 0;
+        else throw std::runtime_error("Unknown argument "+arg);
     }
     if (!c.capture.empty()) { c.hidden=true; if (!c.limitFrames) c.limitFrames=1; }
     if (!validResolution(c.resolution) || c.resolution.w<120 || c.resolution.h<68 ||
