@@ -47,7 +47,10 @@ int tinyText(Sprite& target,Point at,std::string_view text,Color color,int scale
 
 struct ImageDiff {
     Size a{},b{};
-    size_t different=0,total=0; // pixels, over the larger of the two areas
+    // Pixels, with both pictures placed at the top left. total is the area
+    // that either covers. A pixel that only one covers counts as different,
+    // whatever the tolerance.
+    size_t different=0,total=0;
     Rect box{};                 // bounds of the pixels that differ
     int maxDelta=0;             // largest difference in one channel
     bool same() const {return a==b && !different;}
@@ -56,7 +59,8 @@ struct ImageDiff {
 ImageDiff compareImages(const Sprite& a,const Sprite& b,int tolerance=0);
 void to_json(Json&,const ImageDiff&);
 // The second image dimmed to grey, with each differing pixel in magenta.
-// With panels the first and second image are placed to its left.
+// With panels the first and second image are placed to its left. Where
+// neither image reaches, every panel stays dark.
 Sprite diffImage(const Sprite& a,const Sprite& b,int tolerance=0,bool panels=true);
 // The size of the sheet below. Throws std::length_error past 2^27 pixels,
 // so a caller can refuse before it makes the cells.

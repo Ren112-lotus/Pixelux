@@ -3,9 +3,9 @@
 #include <type_traits>
 
 using namespace px;
-static_assert(version==Version{1,2,0});
-static_assert(versionString=="1.2.0");
-static_assert(!supportsSource({0,9,0}) && !supportsSource({1,2,1}) && supportsSource({1,1,1}) && supportsSource({1,0,1}));
+static_assert(version==Version{1,2,1});
+static_assert(versionString=="1.2.1");
+static_assert(!supportsSource({0,9,0}) && !supportsSource({1,2,2}) && supportsSource({1,2,0}) && supportsSource({1,1,1}) && supportsSource({1,0,1}));
 static_assert(minimumSourceVersion==Version{1,0,0} && supportsSource(minimumSourceVersion) && supportsSource({15,0,0}));
 static_assert(supportsSource({12,0,0}) && supportsSource(version));
 static_assert(!supportsSource({11,9,0}) && !supportsSource({15,0,1}));

@@ -94,6 +94,24 @@ void pictures() {
     CHECK(!diff.same() && diff.different==2 && diff.total==10 && diff.box.x==4 && diff.box.h==2);
     CHECK(diffImage(a,wide).w==19);
     REJECTS(compareImages(a,b,256));
+    {
+        // One wider, one taller: the corner that neither covers is not compared.
+        Sprite wide{5,2,std::vector<Color>(10,rgb(0x204060))},tall{3,4,std::vector<Color>(12,rgb(0x204060))};
+        tall.pixels[4]=rgb(0x214060);
+        for(const auto& [first,second]:{std::pair{&wide,&tall},std::pair{&tall,&wide}}) {
+            const auto d=compareImages(*first,*second);
+            CHECK(d.total==16 && d.different==2*2+3*2+1 && d.box.x==0 && d.box.y==0 && d.box.w==5 && d.box.h==4 && d.maxDelta==255 && !d.same());
+            CHECK(compareImages(*first,*second,1).different==10 && compareImages(*first,*second,255).different==10);
+            const auto marked=diffImage(*first,*second,0,false);
+            CHECK(marked.w==5 && marked.h==4 && marked.pixels[1*5+1]==0xffff00ffu && marked.pixels[0*5+4]==0xffff00ffu);
+            CHECK(marked.pixels[3*5+0]==0xffff00ffu && marked.pixels[0]!=0xffff00ffu);
+            CHECK(marked.pixels[2*5+3]==marked.pixels[3*5+4] && marked.pixels[3*5+4]!=0xffff00ffu && marked.pixels[3*5+4]!=marked.pixels[0]);
+            const auto panels=diffImage(*first,*second);
+            CHECK(panels.w==3*5+4 && panels.pixels[3*panels.w+4]==marked.pixels[3*5+4] && panels.pixels[3*panels.w+7+4]==marked.pixels[3*5+4]);
+        }
+        const auto inside=compareImages(wide,Sprite{2,1,std::vector<Color>(2,rgb(0x204060))});
+        CHECK(inside.total==10 && inside.different==8);
+    }
 
     const Sprite base{16,10,std::vector<Color>(160,rgb(0x808080))};
     DebugDraw shapes;

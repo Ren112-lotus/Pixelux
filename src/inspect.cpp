@@ -226,11 +226,15 @@ ImageDiff compareImages(const Sprite& a,const Sprite& b,int tolerance) {
     if(size_t(a.w)*a.h!=a.pixels.size() || size_t(b.w)*b.h!=b.pixels.size()) throw std::invalid_argument("Invalid image");
     ImageDiff result{{a.w,a.h},{b.w,b.h}};
     const int w=std::max(a.w,b.w),h=std::max(a.h,b.h);
-    result.total=size_t(w)*h;
+    // The area that either picture covers. With one wider and the other
+    // taller, a corner of the bounding box belongs to neither and is left out.
+    result.total=a.pixels.size()+b.pixels.size()-size_t(std::min(a.w,b.w))*std::min(a.h,b.h);
     int left=w,top=h,right=-1,bottom=-1;
     for(int y=0;y<h;++y) for(int x=0;x<w;++x) {
+        const bool inA=x<a.w && y<a.h,inB=x<b.w && y<b.h;
+        if(!inA && !inB) continue;
         int delta=255;
-        if(x<a.w && y<a.h && x<b.w && y<b.h) {
+        if(inA && inB) {
             const Color p=a.pixels[size_t(y)*a.w+x],q=b.pixels[size_t(y)*b.w+x];
             delta=0;
             for(int shift=0;shift<32;shift+=8)
@@ -263,7 +267,9 @@ Sprite diffImage(const Sprite& a,const Sprite& b,int tolerance,bool panels) {
             if(x<a.w && y<a.h) out.pixels[size_t(y)*out.w+x]=p|0xff000000u;
             if(x<b.w && y<b.h) out.pixels[size_t(y)*out.w+w+gap+x]=q|0xff000000u;
         }
-        bool differs=!(x<a.w && y<a.h && x<b.w && y<b.h);
+        const bool inA=x<a.w && y<a.h,inB=x<b.w && y<b.h;
+        if(!inA && !inB) continue; // in neither picture: stays dark in every panel
+        bool differs=!(inA && inB);
         for(int shift=0;shift<32 && !differs;shift+=8)
             differs=std::abs(int(p>>shift&255)-int(q>>shift&255))>tolerance;
         const unsigned grey=((q&255)*77+(q>>8&255)*150+(q>>16&255)*29)>>10; // a quarter of the luminance
