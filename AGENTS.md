@@ -1,6 +1,6 @@
 # Pixelux の開発と検証
 
-Pixelux 1.1 は C++20 製の 2D ゲームエンジンです。最初に [資料索引](llms.txt) で作業対象を探してください。ゲーム操作の入門は [Agent ガイド](docs/Agent.md)、画像と JSON の検査は [診断ガイド](docs/Diagnostics.md) にあります。インストール済み SDK から始める場合は [README](README.md) のサンプル手順を使います。以下はソースのルートから実行します。
+Pixelux 1.2 は C++20 製の 2D ゲームエンジンです。最初に [資料索引](llms.txt) で作業対象を探してください。ゲーム操作の入門は [Agent ガイド](docs/Agent.md)、画像と JSON の検査は [診断ガイド](docs/Diagnostics.md) にあります。インストール済み SDK から始める場合は [README](README.md) のサンプル手順を使います。以下はソースのルートから実行します。
 
 ## 最初のビルド
 

@@ -1,4 +1,4 @@
-# Pixelux 1.1 開発ガイド
+# Pixelux 1.2 開発ガイド
 
 [1.0の機能と移行手順](Pixelux15.md) ・ [旧開発版8.0～12.0 の機能と移行手順](Pixelux12.md) ・ [Astra 向け機能ガイド](Astra.md)
 
@@ -24,7 +24,7 @@ cmake --build game --parallel 4
 ```cmake
 cmake_minimum_required(VERSION 3.24)
 project(MyGame LANGUAGES CXX)
-find_package(Pixelux 1.1 CONFIG REQUIRED)
+find_package(Pixelux 1.2 CONFIG REQUIRED)
 add_executable(MyGame main.cpp)
 target_link_libraries(MyGame PRIVATE Pixelux::Pixelux)
 ```

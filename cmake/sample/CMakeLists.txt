@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(UsingPixelux LANGUAGES CXX)
-find_package(Pixelux 1.1 CONFIG REQUIRED COMPONENTS UI Graphics Agent OPTIONAL_COMPONENTS Runtime)
+find_package(Pixelux 1.2 CONFIG REQUIRED COMPONENTS UI Graphics Agent OPTIONAL_COMPONENTS Runtime)
 add_executable(Inspect inspect.cpp)
 target_link_libraries(Inspect PRIVATE Pixelux::Graphics)
 set(examples "${CMAKE_CURRENT_SOURCE_DIR}")

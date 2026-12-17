@@ -2,7 +2,7 @@
 
 [開発ガイド](Runtime.md) ・ [入力テープ](Pixelux15.md#端末の入力を丸ごと記録して再生する) ・ [診断と再読み込み](Diagnostics.md) ・ [性能](Performance.md)
 
-Pixelux 1.1 の `PixeluxAgent` は [足場ゲーム](../examples/starter_game.hpp) を 120 Hz で進める実行例です。[Agent](../include/pixelux/agent.hpp) を組み込むと、自作ゲームにも同じ操作を追加できます。通信は起動したプロセスの標準入出力を使います。開いている別のゲームには接続しません。通信ポート、常駐サービス、ネットワークは不要です。
+Pixelux 1.2 の `PixeluxAgent` は [足場ゲーム](../examples/starter_game.hpp) を 120 Hz で進める実行例です。[Agent](../include/pixelux/agent.hpp) を組み込むと、自作ゲームにも同じ操作を追加できます。通信は起動したプロセスの標準入出力を使います。開いている別のゲームには接続しません。通信ポート、常駐サービス、ネットワークは不要です。
 
 ## 30 ティック歩いて位置を確認する
 
@@ -61,7 +61,7 @@ Pixelux 1.1 の `PixeluxAgent` は [足場ゲーム](../examples/starter_game.hp
 
 ## 条件で止める、出来事だけを取り出す
 
-2026-12-17 に追加しました。版は 1.1.0 のままです。`until` は条件が成り立つ更新まで進めて止まり、`events` は決めた回数だけ進めて、条件が成り立った更新だけを返します。毎回の状態を `measure` で受け取って探す必要はありません。
+1.2.0（2026-12-17）で追加しました。`until` は条件が成り立つ更新まで進めて止まり、`events` は決めた回数だけ進めて、条件が成り立った更新だけを返します。毎回の状態を `measure` で受け取って探す必要はありません。
 
 ```jsonl
 {"cmd":"until","condition":"rose(collision.ground)","maxTicks":600,"input":{"jump":true},"capture":"land.png","before":8,"after":8,"sheet":"land-sheet.png"}
@@ -115,7 +115,7 @@ Pixelux 1.1 の `PixeluxAgent` は [足場ゲーム](../examples/starter_game.hp
 ## C++ への組み込み
 
 ```cmake
-find_package(Pixelux 1.1 CONFIG REQUIRED COMPONENTS Agent)
+find_package(Pixelux 1.2 CONFIG REQUIRED COMPONENTS Agent)
 add_executable(MyAgent main.cpp)
 target_link_libraries(MyAgent PRIVATE Pixelux::Agent)
 ```

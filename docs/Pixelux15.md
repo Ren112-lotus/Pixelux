@@ -1,4 +1,4 @@
-# Pixelux 1.1　ゲームへの組み込みと移行
+# Pixelux 1.2　ゲームへの組み込みと移行
 
 [開発ガイド](Runtime.md) ・ [Astra の使い方](Astra.md) ・ [UI](UI.md) ・ [Vulkan](GPU.md) ・ [実測値](Performance.md)
 
@@ -69,7 +69,7 @@ int main() {
 
 ### 端末の入力を丸ごと記録して再生する
 
-1.1.0 SDK に入力テープと部位別の比較を追加しました。[Agent ガイド](Agent.md) に再生と照合の実例があります。
+1.1.0 SDK に入力テープと部位別の比較を追加しました。[Agent ガイド](Agent.md) に再生と照合の実例があります。1.2.0 では、条件での停止と抽出、判定の重ね描き、画像比較を追加しました。1.1 向けのコードはそのままビルドできます。
 
 [InputTape](../include/pixelux/tape.hpp) は、`Game::update` が受け取る `Input` を固定更新1回ごとに記録します。キー、長押しの繰り返し、マウスの座標とボタン、ゲームパッド、入力された文字が対象です。`ActionTape` と違ってアクションの割り当てを使わないので、既存のゲームを書き換えずに再生できます。IME の変換中の文字とクリップボードは記録しません。
 
@@ -121,7 +121,7 @@ px::runHeadless(freshGame,config);
 既存ゲームは引き続き `Pixelux::Pixelux` と `<pixelux/runtime.hpp>` で始められます。ゲームの更新、UIツール、画像の書き出しなど、用途の限られたコードでは必要なターゲットだけをリンクできます。SDKと `add_subdirectory` で同じ名前を使います。
 
 ```cmake
-find_package(Pixelux 1.1 CONFIG REQUIRED COMPONENTS Graphics Input UI)
+find_package(Pixelux 1.2 CONFIG REQUIRED COMPONENTS Graphics Input UI)
 add_executable(Preview preview.cpp)
 target_link_libraries(Preview PRIVATE Pixelux::Graphics Pixelux::Input Pixelux::UI)
 ```
@@ -234,7 +234,7 @@ void inspectFrame(const px::Frame& f) {
 
 ## 公開APIと互換性
 
-正式版の起点は1.0.0です。新規プロジェクトは `find_package(Pixelux 1.1 CONFIG REQUIRED COMPONENTS Runtime)` を使います。範囲指定は `1.0...<2`、版の固定は `1.1.0 EXACT` です。
+正式版の起点は1.0.0です。新規プロジェクトは `find_package(Pixelux 1.2 CONFIG REQUIRED COMPONENTS Runtime)` を使います。範囲指定は `1.0...<2`、版の固定は `1.1.0 EXACT` です。
 
 旧開発版12.0.0～15.0.0のソースは引き続き再ビルドできます。既存の `find_package(Pixelux 15 CONFIG REQUIRED)` などは移行用に受け付けます。旧版の範囲指定は開発版15.0.0を含む場合に対応します。旧版の `EXACT` 指定は正式版の番号に更新してください。
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Pixelux VERSION 1.1.0 LANGUAGES C CXX)
+project(Pixelux VERSION 1.2.0 LANGUAGES C CXX)
 
 option(PIXELUX_USE_PCH "Use private precompiled headers for engine and game sources" OFF)
 set(PIXELUX_COMPILER_CACHE "" CACHE STRING "Optional compiler launcher (ccache or sccache)")
